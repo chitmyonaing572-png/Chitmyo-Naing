@@ -1,0 +1,106 @@
+package com.example
+
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.configureAppCheck
+import com.example.ui.AiCoHostSheet
+import com.example.ui.MenuKeywordsDialog
+import com.example.ui.ShopSettingsSheet
+import com.example.ui.TeaShopStageScreen
+import com.example.ui.TeaShopViewModel
+import com.example.ui.TikTokBridgeSheet
+import com.example.ui.theme.TeaShopLiveTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Configure Firebase App Check before setContent, ViewModels, or any Firebase operation.
+        configureAppCheck(this, intent)
+        enableEdgeToEdge()
+        // Keep screen awake while streaming on TikTok Live
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        setContent {
+            TeaShopLiveTheme {
+                val viewModel: TeaShopViewModel = viewModel()
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val aiUiState by viewModel.aiUiState.collectAsStateWithLifecycle()
+
+                var showAiSheet by remember { mutableStateOf(false) }
+                var showBridgeSheet by remember { mutableStateOf(false) }
+                var showSettingsSheet by remember { mutableStateOf(false) }
+                var showMenuDialog by remember { mutableStateOf(false) }
+
+                // Exit Broadcast Mode with back press if active
+                BackHandler(enabled = uiState.broadcastMode) {
+                    viewModel.toggleBroadcastMode()
+                }
+
+                TeaShopStageScreen(
+                    uiState = uiState,
+                    onToggleBroadcastMode = viewModel::toggleBroadcastMode,
+                    onToggleAutoCrowd = viewModel::toggleAutoCrowd,
+                    onSubmitManualOrder = viewModel::submitManualOrder,
+                    onQuickFollow = viewModel::triggerQuickFollow,
+                    onQuickGift = viewModel::triggerQuickGift,
+                    onQuickLikeBurst = viewModel::triggerQuickLikeBurst,
+                    onOpenAiSheet = { showAiSheet = true },
+                    onOpenBridgeSheet = { showBridgeSheet = true },
+                    onOpenSettingsSheet = { showSettingsSheet = true },
+                    onOpenMenuDialog = { showMenuDialog = true }
+                )
+
+                if (showAiSheet) {
+                    AiCoHostSheet(
+                        aiState = aiUiState,
+                        onAskHost = viewModel::askAiCoHost,
+                        onSmartOrder = viewModel::serveWithAiOrder,
+                        onClearState = viewModel::resetAiState,
+                        onDismiss = { showAiSheet = false }
+                    )
+                }
+
+                if (showBridgeSheet) {
+                    TikTokBridgeSheet(
+                        settings = uiState.settings,
+                        connectionState = uiState.connectionState,
+                        localIpAddress = uiState.localIpAddress,
+                        logs = uiState.bridgeLogs,
+                        onConnectWebSocket = viewModel::connectWebSocket,
+                        onDisconnectWebSocket = viewModel::disconnectWebSocket,
+                        onDismiss = { showBridgeSheet = false }
+                    )
+                }
+
+                if (showSettingsSheet) {
+                    ShopSettingsSheet(
+                        settings = uiState.settings,
+                        sessionOrdersServed = uiState.sessionOrdersServed,
+                        onSave = viewModel::saveSettings,
+                        onClearAllTables = viewModel::clearAllTables,
+                        onDismiss = { showSettingsSheet = false }
+                    )
+                }
+
+                if (showMenuDialog) {
+                    MenuKeywordsDialog(
+                        onServeDish = { dish ->
+                            viewModel.submitManualOrder("", dish)
+                        },
+                        onDismiss = { showMenuDialog = false }
+                    )
+                }
+            }
+        }
+    }
+}

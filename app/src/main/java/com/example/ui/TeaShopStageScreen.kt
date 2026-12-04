@@ -1,0 +1,837 @@
+package com.example.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RestaurantMenu
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.model.BridgeConnectionState
+import com.example.model.DishType
+import com.example.model.TeaShopUiState
+import com.example.ui.theme.ChalkboardBorder
+import com.example.ui.theme.ChalkboardGreen
+import com.example.ui.theme.EspressoDark
+import com.example.ui.theme.GoldenVip
+import com.example.ui.theme.MilkTeaAmber
+import com.example.ui.theme.PadaukFontFamily
+import com.example.ui.theme.RosePink
+import com.example.ui.theme.SurfaceGlassDark
+import com.example.ui.theme.WarmCream
+
+@Composable
+fun TeaShopStageScreen(
+    uiState: TeaShopUiState,
+    onToggleBroadcastMode: () -> Unit,
+    onToggleAutoCrowd: () -> Unit,
+    onSubmitManualOrder: (String, DishType?) -> Unit,
+    onQuickFollow: () -> Unit,
+    onQuickGift: () -> Unit,
+    onQuickLikeBurst: () -> Unit,
+    onOpenAiSheet: () -> Unit,
+    onOpenBridgeSheet: () -> Unit,
+    onOpenSettingsSheet: () -> Unit,
+    onOpenMenuDialog: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var manualInput by remember { mutableStateOf("") }
+    val seatedCount = remember(uiState.tables) {
+        uiState.tables.sumOf { tbl -> tbl.seats.count { it != null } }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(EspressoDark),
+        contentAlignment = Alignment.Center
+    ) {
+        // Constrain max width for tablets/foldables while staying full-bleed on phones
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = 540.dp)
+                .fillMaxWidth()
+        ) {
+            // 1. Hand-painted Myanmar Tea Shop background artwork
+            Image(
+                painter = painterResource(id = R.drawable.img_teashop_bg),
+                contentDescription = "Myanmar Tea Shop Interior",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Subtle top scrim for HUD legibility
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xCC160B06),
+                                Color(0x66160B06),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+
+            // 2. Interactive Floor with Tables, Burmese Patrons, Waiter, and Reactions
+            TeaShopFloorLayer(
+                tables = uiState.tables,
+                waiter = uiState.waiter,
+                floatingReactions = uiState.floatingReactions,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // 3. Top Live Streamer Overlay (Status, Goal Bar, Chalkboard Rules, Hanging Menu Board)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                TopHeaderBar(
+                    shopName = uiState.settings.shopName,
+                    seatedCount = seatedCount,
+                    servedCount = uiState.sessionOrdersServed,
+                    connectionState = uiState.connectionState,
+                    broadcastMode = uiState.broadcastMode,
+                    onToggleBroadcastMode = onToggleBroadcastMode,
+                    onOpenAiSheet = onOpenAiSheet,
+                    onOpenBridgeSheet = onOpenBridgeSheet,
+                    onOpenSettingsSheet = onOpenSettingsSheet
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                LikeGoalBar(
+                    currentLikes = uiState.currentLikes,
+                    goalTarget = uiState.settings.likeGoalTarget
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Two-column HUD: Left (Ticker + Chalkboard Rules) | Right (Hanging Menu Board)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.weight(0.95f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (uiState.tickerItems.isNotEmpty()) {
+                            LiveOrderTickerCard(uiState = uiState)
+                        }
+                        HowToPlayChalkboard()
+                    }
+
+                    HangingMenuBoard(
+                        onClick = onOpenMenuDialog,
+                        modifier = Modifier.weight(1.05f)
+                    )
+                }
+
+                // VIP Celebration Banner
+                AnimatedVisibility(
+                    visible = uiState.vipAnnouncement != null,
+                    enter = fadeIn() + slideInVertically { -it / 2 },
+                    exit = fadeOut() + slideOutVertically { -it / 2 },
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    uiState.vipAnnouncement?.let { msg ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .shadow(6.dp, RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0xFFE69A1E), GoldenVip, Color(0xFFE69A1E))
+                                    )
+                                )
+                                .border(1.5.dp, WarmCream, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "👑 $msg",
+                                color = EspressoDark,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Bottom Host Control Dock (automatically hidden in Broadcast Mode for clean TikTok Live!)
+            AnimatedVisibility(
+                visible = !uiState.broadcastMode,
+                enter = fadeIn() + slideInVertically { it },
+                exit = fadeOut() + slideOutVertically { it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                HostControlDock(
+                    manualInput = manualInput,
+                    onManualInputChange = { manualInput = it },
+                    autoCrowdEnabled = uiState.autoCrowdEnabled,
+                    onToggleAutoCrowd = onToggleAutoCrowd,
+                    onSubmitOrder = { dish ->
+                        onSubmitManualOrder(manualInput, dish)
+                        manualInput = ""
+                    },
+                    onQuickFollow = onQuickFollow,
+                    onQuickGift = onQuickGift,
+                    onQuickLikeBurst = onQuickLikeBurst
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopHeaderBar(
+    shopName: String,
+    seatedCount: Int,
+    servedCount: Int,
+    connectionState: BridgeConnectionState,
+    broadcastMode: Boolean,
+    onToggleBroadcastMode: () -> Unit,
+    onOpenAiSheet: () -> Unit,
+    onOpenBridgeSheet: () -> Unit,
+    onOpenSettingsSheet: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Streamer / Shop Info Pill
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clip(RoundedCornerShape(24.dp))
+                .background(SurfaceGlassDark)
+                .border(1.dp, MilkTeaAmber.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                .clickable(onClick = onOpenSettingsSheet)
+                .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MilkTeaAmber)
+            ) {
+                Text(text = "☕", fontSize = 15.sp)
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Column {
+                Text(
+                    text = shopName,
+                    color = WarmCream,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "🪑 $seatedCount  •  🍽️ $servedCount",
+                        color = GoldenVip,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val dotColor = when (connectionState) {
+                        is BridgeConnectionState.Connected -> Color(0xFF4CAF50)
+                        is BridgeConnectionState.Connecting -> GoldenVip
+                        is BridgeConnectionState.Error -> Color(0xFFFF5252)
+                        BridgeConnectionState.Disconnected -> Color(0xFF9E9E9E)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (!broadcastMode) {
+                IconButton(
+                    onClick = onOpenAiSheet,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceGlassDark)
+                        .testTag("ai_host_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = "AI Tea Shop Co-Host",
+                        tint = GoldenVip,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenBridgeSheet,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceGlassDark)
+                        .testTag("bridge_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.LiveTv,
+                        contentDescription = "TikTok Live Bridge",
+                        tint = if (connectionState is BridgeConnectionState.Connected) Color(0xFF69F0AE) else WarmCream,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenSettingsSheet,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceGlassDark)
+                        .testTag("settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = "Shop Settings",
+                        tint = WarmCream,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Broadcast Mode Toggle (Always accessible so streamer can hide/show controls)
+            IconButton(
+                onClick = onToggleBroadcastMode,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(if (broadcastMode) Color(0x55000000) else MilkTeaAmber)
+                    .testTag("broadcast_mode_button")
+            ) {
+                Icon(
+                    imageVector = if (broadcastMode) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                    contentDescription = if (broadcastMode) "Show Host Controls" else "Clean Broadcast Mode",
+                    tint = if (broadcastMode) WarmCream.copy(alpha = 0.8f) else EspressoDark,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LikeGoalBar(
+    currentLikes: Int,
+    goalTarget: Int
+) {
+    val progress = (currentLikes.toFloat() / goalTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceGlassDark)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "🔥 Like Goal • ပန်းတိုင်",
+                color = WarmCream,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "$currentLikes / $goalTarget ❤️",
+                color = GoldenVip,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color.White.copy(alpha = 0.16f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.coerceAtLeast(0.03f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        Brush.horizontalGradient(listOf(RosePink, GoldenVip))
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveOrderTickerCard(uiState: TeaShopUiState) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xBD1B100A))
+            .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        uiState.tickerItems.take(2).forEach { item ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (item.isVip) "👑 " else "• ",
+                    color = GoldenVip,
+                    fontSize = 11.sp
+                )
+                Text(
+                    text = "${item.viewerName}: ${item.actionText}",
+                    color = if (item.isVip) GoldenVip else WarmCream,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HowToPlayChalkboard() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(4.dp, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(ChalkboardGreen.copy(alpha = 0.92f))
+            .border(1.5.dp, ChalkboardBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = "📋 ကစားနည်း:",
+            color = GoldenVip,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "💬 Comment → ဝင်ထိုင်ပြီး မှာစား",
+            color = WarmCream,
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "➕ Follow → ဝင်ထိုင် (Follow)",
+            color = WarmCream,
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "🎁 Tip/Gift → VIP စားပွဲ + 🍰",
+            color = Color(0xFFFFE082),
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun HangingMenuBoard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val leftItems = listOf(DishType.TEA, DishType.PALATA, DishType.COFFEE, DishType.RICE)
+    val rightItems = listOf(DishType.MOHINGA, DishType.FRITTERS, DishType.NOODLES, DishType.GRILLED_CHICKEN)
+
+    Column(
+        modifier = modifier
+            .shadow(6.dp, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xDD2A170E))
+            .border(1.5.dp, MilkTeaAmber.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("menu_board")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "မီနူး",
+                color = GoldenVip,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Filled.RestaurantMenu,
+                contentDescription = "Open Menu Keywords",
+                tint = GoldenVip,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(3.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                leftItems.forEach { dish ->
+                    Text(
+                        text = "${dish.emoji} ${dish.burmeseName}",
+                        color = WarmCream,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                rightItems.forEach { dish ->
+                    Text(
+                        text = "${dish.emoji} ${dish.burmeseName}",
+                        color = WarmCream,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(GoldenVip.copy(alpha = 0.16f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "🎁 Tip = VIP စားပွဲ + 🍰",
+                color = GoldenVip,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun HostControlDock(
+    manualInput: String,
+    onManualInputChange: (String) -> Unit,
+    autoCrowdEnabled: Boolean,
+    onToggleAutoCrowd: () -> Unit,
+    onSubmitOrder: (DishType?) -> Unit,
+    onQuickFollow: () -> Unit,
+    onQuickGift: () -> Unit,
+    onQuickLikeBurst: () -> Unit
+) {
+    Surface(
+        color = Color(0xE61D100A),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = MilkTeaAmber.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            // Quick Streamer Event Triggers
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ActionPill(
+                    icon = if (autoCrowdEnabled) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                    label = if (autoCrowdEnabled) "Auto Stop" else "Auto Crowd",
+                    containerColor = if (autoCrowdEnabled) Color(0xFFB71C1C) else ChalkboardGreen,
+                    contentColor = WarmCream,
+                    onClick = onToggleAutoCrowd,
+                    testTag = "auto_crowd_button"
+                )
+                ActionPill(
+                    icon = Icons.Filled.ChatBubble,
+                    label = "+ Order",
+                    containerColor = MilkTeaAmber,
+                    contentColor = EspressoDark,
+                    onClick = { onSubmitOrder(DishType.menuDishes.random()) },
+                    testTag = "quick_order_button"
+                )
+                ActionPill(
+                    icon = Icons.Filled.PersonAdd,
+                    label = "+ Follow",
+                    containerColor = Color(0xFF2B6CB0),
+                    contentColor = WarmCream,
+                    onClick = onQuickFollow,
+                    testTag = "quick_follow_button"
+                )
+                ActionPill(
+                    icon = Icons.Filled.CardGiftcard,
+                    label = "+ VIP Gift",
+                    containerColor = GoldenVip,
+                    contentColor = EspressoDark,
+                    onClick = onQuickGift,
+                    testTag = "quick_gift_button"
+                )
+                ActionPill(
+                    icon = Icons.Filled.Favorite,
+                    label = "+25 Like",
+                    containerColor = RosePink,
+                    contentColor = Color.White,
+                    onClick = onQuickLikeBurst,
+                    testTag = "quick_like_button"
+                )
+            }
+
+            // Quick Menu Dish Tap Row (tap any dish to instantly serve it!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DishType.menuDishes.forEach { dish ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF341E14))
+                            .border(1.dp, MilkTeaAmber.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                            .clickable { onSubmitOrder(dish) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "${dish.emoji} ${dish.burmeseName}",
+                            color = WarmCream,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
+            // Manual Viewer/Order Entry Bar (matches screenshot bottom "Type..." bar!)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(21.dp))
+                        .background(Color(0xFF2F1D14))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(21.dp))
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (manualInput.isEmpty()) {
+                        Text(
+                            text = "နာမည်: မှာစားမယ့်မုန့် (ဥပမာ Kyaw: ပလာတာ)",
+                            color = WarmCream.copy(alpha = 0.45f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = manualInput,
+                        onValueChange = onManualInputChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = WarmCream,
+                            fontSize = 13.sp,
+                            fontFamily = PadaukFontFamily
+                        ),
+                        cursorBrush = SolidColor(GoldenVip),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { onSubmitOrder(null) }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("manual_order_input")
+                    )
+                }
+
+                IconButton(
+                    onClick = { onSubmitOrder(null) },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(MilkTeaAmber)
+                        .testTag("send_order_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Serve Order",
+                        tint = EspressoDark,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(containerColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = contentColor,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}

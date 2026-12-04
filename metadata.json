@@ -1,0 +1,6 @@
+{
+  "name": "TeaShop Live",
+  "description": "Interactive Myanmar Tea Shop game for TikTok Live streamers with real-time chat orders, VIP tables, animated waiter, and live bridge.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
