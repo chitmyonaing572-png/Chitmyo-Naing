@@ -43,6 +43,7 @@ class TeaShopPreferences(private val context: Context) {
         val SFX_ENABLED = booleanPreferencesKey("sfx_enabled")
         val BGM_ENABLED = booleanPreferencesKey("bgm_enabled")
         val BGM_ONLY_WHEN_LIVE = booleanPreferencesKey("bgm_only_when_live")
+        val COPYRIGHT_FREE_BGM = booleanPreferencesKey("copyright_free_bgm")
         val TTS_ENABLED = booleanPreferencesKey("tts_enabled")
         val LOCAL_SERVER_ENABLED = booleanPreferencesKey("local_server_enabled")
         val ALL_TIME_ORDERS = intPreferencesKey("all_time_orders")
@@ -78,6 +79,7 @@ class TeaShopPreferences(private val context: Context) {
             sfxEnabled = prefs[Keys.SFX_ENABLED] ?: true,
             bgmEnabled = prefs[Keys.BGM_ENABLED] ?: true,
             bgmOnlyWhenLive = prefs[Keys.BGM_ONLY_WHEN_LIVE] ?: true,
+            useBuiltInCopyrightFreeBgm = prefs[Keys.COPYRIGHT_FREE_BGM] ?: false,
             ttsEnabled = prefs[Keys.TTS_ENABLED] ?: true,
             localServerEnabled = prefs[Keys.LOCAL_SERVER_ENABLED] ?: true,
             allTimeOrdersServed = prefs[Keys.ALL_TIME_ORDERS] ?: 0,
@@ -101,6 +103,7 @@ class TeaShopPreferences(private val context: Context) {
             prefs[Keys.SFX_ENABLED] = updated.sfxEnabled
             prefs[Keys.BGM_ENABLED] = updated.bgmEnabled
             prefs[Keys.BGM_ONLY_WHEN_LIVE] = updated.bgmOnlyWhenLive
+            prefs[Keys.COPYRIGHT_FREE_BGM] = updated.useBuiltInCopyrightFreeBgm
             prefs[Keys.TTS_ENABLED] = updated.ttsEnabled
             prefs[Keys.LOCAL_SERVER_ENABLED] = updated.localServerEnabled
             prefs[Keys.ALL_TIME_ORDERS] = updated.allTimeOrdersServed

@@ -127,6 +127,9 @@ class TikTokLiveBridge(
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
 
+    private val _liveViewerCount = MutableStateFlow(0)
+    val liveViewerCount: StateFlow<Int> = _liveViewerCount.asStateFlow()
+
     fun connectDirectTikTok(handleOrUrl: String) {
         disconnectAllStreams()
         val handle = TikTokProtobufDecoder.extractTikTokHandle(handleOrUrl)
@@ -159,6 +162,7 @@ class TikTokLiveBridge(
                 }
 
                 _connectionState.value = BridgeConnectionState.Connected("Live @$handle")
+                _liveViewerCount.value = room.viewerCount
                 appendLog("Connected to @$handle (Room ${room.roomId})")
 
                 var cursor = ""
@@ -213,6 +217,9 @@ class TikTokLiveBridge(
                                     )
                                 )
                             }
+                            if (info.viewerCount > 0) {
+                                _liveViewerCount.value = info.viewerCount
+                            }
                             lastLikeTotal = info.likeCount
                         }
                         if (emptyImCount >= 5 && !blockedWarningLogged) {
@@ -234,7 +241,8 @@ class TikTokLiveBridge(
     private data class ResolvedRoom(
         val roomId: String,
         val status: Int,
-        val likeCount: Int
+        val likeCount: Int,
+        val viewerCount: Int = 0
     )
 
     private fun resolveLiveRoom(handle: String): ResolvedRoom? {
@@ -348,7 +356,8 @@ class TikTokLiveBridge(
                 val json = resp.body?.string().orEmpty()
                 val status = Regex(""""status"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 2
                 val likes = Regex(""""like_count"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                ResolvedRoom(roomId = roomId, status = status, likeCount = likes)
+                val viewers = Regex(""""user_count"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                ResolvedRoom(roomId = roomId, status = status, likeCount = likes, viewerCount = viewers)
             }
         } catch (_: Exception) {
             null

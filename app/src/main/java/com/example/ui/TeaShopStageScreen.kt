@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
@@ -114,6 +115,7 @@ fun TeaShopStageScreen(
     onQuickFollow: () -> Unit,
     onQuickGift: () -> Unit,
     onQuickLikeBurst: () -> Unit,
+    onTriggerEngagementShoutout: () -> Unit,
     onOpenMusicSheet: () -> Unit,
     onOpenAiSheet: () -> Unit,
     onOpenBridgeSheet: () -> Unit,
@@ -397,7 +399,8 @@ fun TeaShopStageScreen(
                     onQuickJoin = onQuickJoin,
                     onQuickFollow = onQuickFollow,
                     onQuickGift = onQuickGift,
-                    onQuickLikeBurst = onQuickLikeBurst
+                    onQuickLikeBurst = onQuickLikeBurst,
+                    onTriggerEngagementShoutout = onTriggerEngagementShoutout
                 )
             }
         }
@@ -783,14 +786,14 @@ private fun HowToPlayChalkboard() {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "💬 Comment → ဝင်ထိုင်ပြီး မှာစား",
+            text = "👋 ဝင်လာ → တန်းဝင်ထိုင်",
             color = WarmCream,
             fontSize = 9.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "➕ Follow → ဝင်ထိုင် (Follow)",
+            text = "💬 Comment → မှာစား • ➕ Follow",
             color = WarmCream,
             fontSize = 9.sp,
             maxLines = 1,
@@ -903,7 +906,8 @@ private fun HostControlDock(
     onQuickJoin: () -> Unit,
     onQuickFollow: () -> Unit,
     onQuickGift: () -> Unit,
-    onQuickLikeBurst: () -> Unit
+    onQuickLikeBurst: () -> Unit,
+    onTriggerEngagementShoutout: () -> Unit
 ) {
     Surface(
         color = Color(0xE61D100A),
@@ -938,6 +942,14 @@ private fun HostControlDock(
                     contentColor = WarmCream,
                     onClick = onToggleAutoCrowd,
                     testTag = "auto_crowd_button"
+                )
+                ActionPill(
+                    icon = Icons.Filled.Campaign,
+                    label = "ဗြူးတက်စကား",
+                    containerColor = Color(0xFF6A1B9A),
+                    contentColor = WarmCream,
+                    onClick = onTriggerEngagementShoutout,
+                    testTag = "engagement_shoutout_button"
                 )
                 ActionPill(
                     icon = Icons.Filled.WavingHand,

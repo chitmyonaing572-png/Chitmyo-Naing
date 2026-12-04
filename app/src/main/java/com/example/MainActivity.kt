@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     onQuickFollow = viewModel::triggerQuickFollow,
                     onQuickGift = viewModel::triggerQuickGift,
                     onQuickLikeBurst = viewModel::triggerQuickLikeBurst,
+                    onTriggerEngagementShoutout = viewModel::triggerEngagementShoutout,
                     onOpenMusicSheet = { showMusicSheet = true },
                     onOpenAiSheet = { showAiSheet = true },
                     onOpenBridgeSheet = { showBridgeSheet = true },
@@ -99,6 +100,8 @@ class MainActivity : ComponentActivity() {
                         onPlayMp3Track = viewModel::playMp3Track,
                         onStopPreview = viewModel::stopMp3Preview,
                         onSetBgmOnlyWhenLive = viewModel::setBgmOnlyWhenLive,
+                        onSetUseBuiltInCopyrightFreeBgm = viewModel::setUseBuiltInCopyrightFreeBgm,
+                        onTriggerEngagementShoutout = viewModel::triggerEngagementShoutout,
                         onRemoveMp3Track = viewModel::removeMp3Track,
                         onTestBurmeseVoice = viewModel::testBurmeseVoice,
                         onDismiss = { showMusicSheet = false }

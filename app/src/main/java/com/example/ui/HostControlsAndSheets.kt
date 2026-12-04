@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -826,6 +827,8 @@ fun BackgroundMusicSheet(
     onPlayMp3Track: (Int) -> Unit,
     onStopPreview: () -> Unit,
     onSetBgmOnlyWhenLive: (Boolean) -> Unit,
+    onSetUseBuiltInCopyrightFreeBgm: (Boolean) -> Unit,
+    onTriggerEngagementShoutout: () -> Unit,
     onRemoveMp3Track: (Int) -> Unit,
     onTestBurmeseVoice: () -> Unit,
     onDismiss: () -> Unit
@@ -892,6 +895,44 @@ fun BackgroundMusicSheet(
                 Switch(
                     checked = settings.bgmOnlyWhenLive,
                     onCheckedChange = onSetBgmOnlyWhenLive
+                )
+            }
+
+            // TT Live Copyright-Free Original BGM Mode Switch
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (settings.useBuiltInCopyrightFreeBgm) Color(0xFF1A3A28) else EspressoDark)
+                    .border(
+                        width = 1.dp,
+                        color = if (settings.useBuiltInCopyrightFreeBgm) Color(0xFF69F0AE).copy(alpha = 0.6f) else GoldenVip.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "🛡️ Copyright-Free Original BGM (Copyright ကင်း)",
+                        color = if (settings.useBuiltInCopyrightFreeBgm) Color(0xFFB9F6CA) else GoldenVip,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (settings.useBuiltInCopyrightFreeBgm) {
+                            "🟢 App တွင်း မူပိုင်ခွင့်ကင်း တေးသွားအစစ် ဖွင့်ထားသည် (TT Mute/Ban စိတ်ချရ)"
+                        } else {
+                            "⚠️ စီးပွားဖြစ် MP3 များက TikTok Copyright ထိနိုင်၍ No-Copyright သီချင်းသာသုံးပါ (သို့) ဤခလုတ်ဖွင့်ပါ"
+                        },
+                        color = if (settings.useBuiltInCopyrightFreeBgm) Color(0xFFA5D6A7) else MutedSepia,
+                        fontSize = 11.sp
+                    )
+                }
+                Switch(
+                    checked = settings.useBuiltInCopyrightFreeBgm,
+                    onCheckedChange = onSetUseBuiltInCopyrightFreeBgm
                 )
             }
 
@@ -1077,6 +1118,41 @@ fun BackgroundMusicSheet(
                     ) {
                         Text("မြန်မာ TTS ထည့်မည်", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+            // TikTok Live View-Boost & Copyright Safety Tips
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF21130C))
+                    .border(1.dp, GoldenVip.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = "📈 TikTok Live ဗြူးတက် & Copyright ကင်းနည်း",
+                    color = GoldenVip,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "• ဝင်လာသူတိုင်း စားပွဲမှာ တန်းဝင်ထိုင်ပြီး နာမည်ခေါ် ကြိုဆိုပေး၍ View ကြာချိန် (Retention) တက်စေပါသည်\n• Like 500 ပြည့်တိုင်း Tap Tap Like & Share နှိုးဆော်သံ အလိုအလျောက် ပြောပေးပါမည်\n• Copyright ကင်းရန် အပေါ်က Original BGM ခလုတ်ဖွင့်ပါ (သို့) No-Copyright MP3 သာ ထည့်ပါ",
+                    color = WarmCream.copy(alpha = 0.9f),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+                Button(
+                    onClick = onTriggerEngagementShoutout,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A), contentColor = WarmCream),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Campaign, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("📣 ဗြူးတက်စကား နှိုးဆော်မည် (Like/Share/Order)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
 

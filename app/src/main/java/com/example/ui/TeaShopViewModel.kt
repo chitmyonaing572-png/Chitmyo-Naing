@@ -78,6 +78,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     private var wasConnected = false
     private var activeUtterances = 0
     private var lastJoinSpeechMs = 0L
+    private var lastLikeMilestone = 0
 
     private val avatarPalette = listOf(
         Color(0xFFE57373),
@@ -225,7 +226,8 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         val logs: List<String>,
         val mp3Uri: String?,
         val mp3Title: String?,
-        val manualLive: Boolean
+        val manualLive: Boolean,
+        val liveViewerCount: Int
     )
 
     private fun observeSettingsAndBridge() {
@@ -234,17 +236,23 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                 preferences.settingsFlow,
                 bridge.connectionState,
                 bridge.logs,
-                combine(soundEngine.currentMp3Uri, soundEngine.currentMp3Title, manualLiveFlow) { uri, title, live ->
-                    Triple(uri, title, live)
+                combine(
+                    soundEngine.currentMp3Uri,
+                    soundEngine.currentMp3Title,
+                    manualLiveFlow,
+                    bridge.liveViewerCount
+                ) { uri, title, live, viewerCount ->
+                    listOf(uri, title, live, viewerCount)
                 }
-            ) { settings, connState, logs, triple ->
+            ) { settings, connState, logs, extras ->
                 BridgeAndAudioSnapshot(
                     settings = settings,
                     connState = connState,
                     logs = logs,
-                    mp3Uri = triple.first,
-                    mp3Title = triple.second,
-                    manualLive = triple.third
+                    mp3Uri = extras[0] as String?,
+                    mp3Title = extras[1] as String?,
+                    manualLive = extras[2] as Boolean,
+                    liveViewerCount = extras[3] as Int
                 )
             }.collect { snap ->
                 val settings = snap.settings
@@ -263,6 +271,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     sfx = settings.sfxEnabled,
                     bgm = settings.bgmEnabled,
                     bgmOnlyWhenLive = settings.bgmOnlyWhenLive,
+                    useBuiltInCopyrightFreeBgm = settings.useBuiltInCopyrightFreeBgm,
                     liveActive = liveActive,
                     tracks = settings.mp3Playlist
                 )
@@ -274,6 +283,12 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 _uiState.update { state ->
+                    val seatedCount = state.tables.sumOf { tbl -> tbl.seats.count { it != null } }
+                    val resolvedViewers = if (snap.liveViewerCount > 0) {
+                        maxOf(snap.liveViewerCount, seatedCount)
+                    } else {
+                        maxOf(state.totalViewersCount, seatedCount)
+                    }
                     state.copy(
                         settings = settings,
                         connectionState = connState,
@@ -281,7 +296,8 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                         localIpAddress = bridge.getDeviceLocalIp(),
                         currentMp3Uri = snap.mp3Uri,
                         currentMp3Title = snap.mp3Title,
-                        isLiveSessionActive = liveActive
+                        isLiveSessionActive = liveActive,
+                        totalViewersCount = resolvedViewers
                     )
                 }
             }
@@ -436,7 +452,14 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
 
             LiveEventType.LIKE -> {
                 soundEngine.playLikePop()
+                var crossedMilestone: Int? = null
                 _uiState.update { state ->
+                    val newLikes = state.currentLikes + event.count
+                    val milestone = (newLikes / 500) * 500
+                    if (milestone >= 500 && milestone > lastLikeMilestone) {
+                        lastLikeMilestone = milestone
+                        crossedMilestone = milestone
+                    }
                     val newReactions = (0 until minOf(event.count, 5)).map {
                         FloatingReaction(
                             id = UUID.randomUUID().toString(),
@@ -447,9 +470,14 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                     state.copy(
-                        currentLikes = state.currentLikes + event.count,
+                        currentLikes = newLikes,
                         floatingReactions = (state.floatingReactions + newReactions).takeLast(18)
                     )
+                }
+                crossedMilestone?.let { milestone ->
+                    soundEngine.playVipFanfare()
+                    triggerVipBanner("🔥 Like $milestone ပြည့်ပါပြီ! Tap Tap Like & Share ပေးပါဦး!")
+                    speakBurmese("Like $milestone ပြည့်ပါပြီ! Screen ကို နှစ်ချက်ပုတ်ပြီး Like နဲ့ Share လေး ပေးကြပါဦး ခင်ဗျာ")
                 }
             }
 
@@ -504,12 +532,28 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         val now = System.currentTimeMillis()
         _uiState.update { state ->
             val mutableTables = state.tables.map { it.copy(seats = it.seats.toMutableList()) }
-            val alreadySeated = mutableTables.any { tbl -> tbl.seats.any { it?.viewerId == viewerKey } }
+            var existingLoc: Pair<Int, Int>? = null
+            for (tIdx in mutableTables.indices) {
+                val sIdx = mutableTables[tIdx].seats.indexOfFirst { it?.viewerId == viewerKey }
+                if (sIdx >= 0) {
+                    existingLoc = tIdx to sIdx
+                    break
+                }
+            }
 
-            if (!alreadySeated) {
-                val emptySlot = findEmptySlotOnly(mutableTables)
-                if (emptySlot != null) {
-                    val (tIdx, sIdx) = emptySlot
+            var assignedTableId = 1
+            if (existingLoc != null) {
+                val (tIdx, sIdx) = existingLoc
+                val current = mutableTables[tIdx].seats[sIdx]!!
+                (mutableTables[tIdx].seats as MutableList)[sIdx] = current.copy(
+                    speechText = "မင်္ဂလာပါ!",
+                    seatedAtMs = now
+                )
+                assignedTableId = mutableTables[tIdx].id
+            } else {
+                val slot = findSeatSlot(mutableTables, preferVip = false)
+                if (slot != null) {
+                    val (tIdx, sIdx) = slot
                     val avatarColor = avatarPalette[(viewerKey.hashCode().ushr(1)) % avatarPalette.size]
                     val patronStyle = PatronStyle.entries[(viewerKey.hashCode().ushr(2)) % PatronStyle.entries.size]
                     val guest = SeatedCustomer(
@@ -525,14 +569,22 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                         seatedAtMs = now
                     )
                     (mutableTables[tIdx].seats as MutableList)[sIdx] = guest
+                    assignedTableId = mutableTables[tIdx].id
                 }
             }
 
             val newTicker = OrderTickerItem(
                 id = UUID.randomUUID().toString(),
                 viewerName = viewerName,
-                actionText = "👋 ကြိုဆိုပါတယ် (Joined)",
+                actionText = "👋 စားပွဲ $assignedTableId မှာ တန်းဝင်ထိုင်ပါပြီ",
                 dish = null,
+                isVip = false
+            )
+            val joinReaction = FloatingReaction(
+                id = UUID.randomUUID().toString(),
+                emoji = "👋",
+                label = viewerName,
+                normX = (mutableTables.find { it.id == assignedTableId }?.normX ?: 0.5f),
                 isVip = false
             )
             val seatedCount = mutableTables.sumOf { tbl -> tbl.seats.count { it != null } }
@@ -540,7 +592,8 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             state.copy(
                 tables = mutableTables,
                 tickerItems = (listOf(newTicker) + state.tickerItems).take(6),
-                totalViewersCount = maxOf(state.totalViewersCount + 1, seatedCount + 5)
+                floatingReactions = (state.floatingReactions + joinReaction).takeLast(18),
+                totalViewersCount = maxOf(state.totalViewersCount + 1, seatedCount)
             )
         }
     }
@@ -681,14 +734,6 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun findEmptySlotOnly(tables: List<ShopTable>): Pair<Int, Int>? {
-        val regularFirst = tables.indices.filter { !tables[it].isVipTable } + tables.indices.filter { tables[it].isVipTable }
-        for (tIdx in regularFirst) {
-            val emptySeat = tables[tIdx].seats.indexOfFirst { it == null }
-            if (emptySeat >= 0) return tIdx to emptySeat
-        }
-        return null
-    }
 
     private fun findSeatSlot(tables: List<ShopTable>, preferVip: Boolean): Pair<Int, Int>? {
         val primaryIndices = if (preferVip) {
@@ -965,6 +1010,29 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             preferences.updateSettings { it.copy(bgmOnlyWhenLive = onlyWhenLive) }
         }
+    }
+
+    fun setUseBuiltInCopyrightFreeBgm(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.updateSettings {
+                it.copy(
+                    useBuiltInCopyrightFreeBgm = enabled,
+                    bgmEnabled = if (enabled) true else it.bgmEnabled
+                )
+            }
+        }
+    }
+
+    fun triggerEngagementShoutout() {
+        soundEngine.playOrderBell()
+        val seated = _uiState.value.tables.sumOf { tbl -> tbl.seats.count { it != null } }
+        val calls = listOf(
+            "ဝင်လာတဲ့ မိတ်ဆွေအားလုံး စားပွဲမှာ တန်းဝင်ထိုင်ပြီး ကြိုက်တဲ့ မုန့်ကို Comment မှာ ရေးမှာနိုင်ပါတယ်! Screen နှစ်ချက်ပုတ် Like နဲ့ Share လေး ပေးကြပါဦး ခင်ဗျာ",
+            "လက်ရှိ စားပွဲ $seated ခုံ စည်ကားနေပါပြီ! Comment မှာ လက်ဖက်ရည်၊ ပလာတာ၊ မုန့်ဟင်းခါး ရေးမှာပြီး Share လေး လုပ်ပေးကြပါဦး ခင်ဗျာ",
+            "Gift ပို့ပေးရင် ရွှေရောင် VIP စားပွဲနဲ့ ကိတ်မုန့် ရရှိပါမယ်! Follow နဲ့ Tap Tap Like လေး ပေးကြပါဦး ခင်ဗျာ"
+        )
+        triggerJoinWelcome("📣 Like & Share ပေးပြီး Comment မှာ မှာစားပါ!")
+        speakBurmese(calls.random(), immediateFlush = true)
     }
 
     fun testBurmeseVoice() {

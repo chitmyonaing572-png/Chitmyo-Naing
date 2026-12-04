@@ -205,6 +205,7 @@ data class ShopSettings(
     val sfxEnabled: Boolean = true,
     val bgmEnabled: Boolean = true,
     val bgmOnlyWhenLive: Boolean = true,
+    val useBuiltInCopyrightFreeBgm: Boolean = false,
     val ttsEnabled: Boolean = true,
     val localServerEnabled: Boolean = true,
     val localServerPort: Int = 8765,

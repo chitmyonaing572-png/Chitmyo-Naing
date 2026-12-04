@@ -115,4 +115,34 @@ class TeaShopLogicTest {
 
         scope.cancel()
     }
+
+    @Test
+    fun decodeWebcastResponse_extractsMemberJoinMessageFromProtobuf() {
+        fun encodeFieldBytes(fieldNum: Int, payload: ByteArray): ByteArray {
+            val out = ByteArrayOutputStream()
+            out.write((fieldNum shl 3) or 2)
+            var len = payload.size
+            while (true) {
+                if ((len and 0x7F.inv()) == 0) {
+                    out.write(len)
+                    break
+                }
+                out.write((len and 0x7F) or 0x80)
+                len = len ushr 7
+            }
+            out.write(payload)
+            return out.toByteArray()
+        }
+
+        val userBytes = encodeFieldBytes(3, "Su Myat".toByteArray(Charsets.UTF_8))
+        val memberBytes = encodeFieldBytes(2, userBytes)
+        val msgBytes = encodeFieldBytes(1, "WebcastMemberMessage".toByteArray(Charsets.UTF_8)) +
+            encodeFieldBytes(2, memberBytes)
+        val respBytes = encodeFieldBytes(1, msgBytes)
+
+        val decoded = TikTokProtobufDecoder.decodeWebcastResponse(respBytes)
+        assertEquals(1, decoded.events.size)
+        assertEquals(LiveEventType.JOIN, decoded.events[0].type)
+        assertEquals("Su Myat", decoded.events[0].viewerName)
+    }
 }

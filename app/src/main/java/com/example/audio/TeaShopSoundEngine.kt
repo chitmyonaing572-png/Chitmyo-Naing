@@ -47,6 +47,9 @@ class TeaShopSoundEngine(
     private var liveSessionActive = false
 
     @Volatile
+    private var useCopyrightFreeBuiltIn = false
+
+    @Volatile
     private var manualPreviewActive = false
 
     @Volatile
@@ -127,20 +130,26 @@ class TeaShopSoundEngine(
     }
 
     private val bgmLoopPcm: ShortArray by lazy {
+        // 100% original royalty-free & copyright-free gentle Myanmar pentatonic acoustic loop
         val notes = listOf(
-            ToneNote(freq = 261.63, startSec = 0.00, durSec = 0.55, amp = 0.14),
-            ToneNote(freq = 329.63, startSec = 0.45, durSec = 0.50, amp = 0.13),
-            ToneNote(freq = 392.00, startSec = 0.90, durSec = 0.65, amp = 0.14),
-            ToneNote(freq = 440.00, startSec = 1.50, durSec = 0.55, amp = 0.13),
-            ToneNote(freq = 392.00, startSec = 2.00, durSec = 0.70, amp = 0.14),
-            ToneNote(freq = 329.63, startSec = 2.75, durSec = 0.55, amp = 0.12),
-            ToneNote(freq = 293.66, startSec = 3.25, durSec = 0.60, amp = 0.13),
-            ToneNote(freq = 392.00, startSec = 3.90, durSec = 0.55, amp = 0.13),
-            ToneNote(freq = 523.25, startSec = 4.45, durSec = 0.70, amp = 0.14),
-            ToneNote(freq = 440.00, startSec = 5.05, durSec = 0.55, amp = 0.12),
-            ToneNote(freq = 329.63, startSec = 5.55, durSec = 0.55, amp = 0.12)
+            ToneNote(freq = 261.63, startSec = 0.00, durSec = 0.85, amp = 0.12),
+            ToneNote(freq = 329.63, startSec = 0.45, durSec = 0.70, amp = 0.11),
+            ToneNote(freq = 392.00, startSec = 0.90, durSec = 0.85, amp = 0.12),
+            ToneNote(freq = 440.00, startSec = 1.65, durSec = 0.70, amp = 0.12),
+            ToneNote(freq = 392.00, startSec = 2.25, durSec = 0.95, amp = 0.12),
+            ToneNote(freq = 329.63, startSec = 3.10, durSec = 0.70, amp = 0.11),
+            ToneNote(freq = 293.66, startSec = 3.75, durSec = 0.80, amp = 0.12),
+            ToneNote(freq = 392.00, startSec = 4.50, durSec = 0.75, amp = 0.11),
+            ToneNote(freq = 523.25, startSec = 5.20, durSec = 0.95, amp = 0.13),
+            ToneNote(freq = 440.00, startSec = 6.00, durSec = 0.75, amp = 0.11),
+            ToneNote(freq = 392.00, startSec = 6.65, durSec = 0.85, amp = 0.12),
+            ToneNote(freq = 329.63, startSec = 7.45, durSec = 0.80, amp = 0.11),
+            ToneNote(freq = 261.63, startSec = 8.20, durSec = 0.95, amp = 0.12),
+            ToneNote(freq = 293.66, startSec = 9.05, durSec = 0.75, amp = 0.11),
+            ToneNote(freq = 329.63, startSec = 9.75, durSec = 0.85, amp = 0.12),
+            ToneNote(freq = 392.00, startSec = 10.50, durSec = 1.10, amp = 0.12)
         )
-        renderMelody(notes, totalSec = 6.2)
+        renderMelody(notes, totalSec = 11.8)
     }
 
     @Synchronized
@@ -148,16 +157,18 @@ class TeaShopSoundEngine(
         sfx: Boolean,
         bgm: Boolean,
         bgmOnlyWhenLive: Boolean,
+        useBuiltInCopyrightFreeBgm: Boolean,
         liveActive: Boolean,
         tracks: List<Mp3Track>
     ) {
-        val enabledTracks = tracks.take(5).filter { it.enabled }
+        val enabledTracks = if (useBuiltInCopyrightFreeBgm) emptyList() else tracks.take(5).filter { it.enabled }
         val playlistChanged = enabledTracks.map { it.uri } != activePlaylist.map { it.uri }
         val currentPlayingUri = _currentMp3Uri.value
 
         sfxEnabled = sfx
         this.bgmEnabled = bgm
         this.bgmOnlyWhenLive = bgmOnlyWhenLive
+        this.useCopyrightFreeBuiltIn = useBuiltInCopyrightFreeBgm
         if (this.liveSessionActive && !liveActive && bgmOnlyWhenLive) {
             manualPreviewActive = false
         }
