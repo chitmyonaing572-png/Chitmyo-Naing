@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestaurantMenu
@@ -100,6 +101,7 @@ fun TeaShopStageScreen(
     onQuickFollow: () -> Unit,
     onQuickGift: () -> Unit,
     onQuickLikeBurst: () -> Unit,
+    onOpenMusicSheet: () -> Unit,
     onOpenAiSheet: () -> Unit,
     onOpenBridgeSheet: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
@@ -136,7 +138,7 @@ fun TeaShopStageScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(175.dp)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
@@ -156,46 +158,48 @@ fun TeaShopStageScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // 3. Top Live Streamer Overlay (Status, Goal Bar, Chalkboard Rules, Hanging Menu Board)
+            // 3. Top Live Streamer Overlay (Kept strictly compact at the top above the counter)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 val audioActive = uiState.settings.sfxEnabled || uiState.settings.bgmEnabled
                 TopHeaderBar(
                     shopName = uiState.settings.shopName,
                     seatedCount = seatedCount,
                     servedCount = uiState.sessionOrdersServed,
+                    mp3Count = uiState.settings.mp3Playlist.size,
                     connectionState = uiState.connectionState,
                     broadcastMode = uiState.broadcastMode,
                     audioActive = audioActive,
                     onToggleSoundQuick = onToggleSoundQuick,
                     onToggleBroadcastMode = onToggleBroadcastMode,
+                    onOpenMusicSheet = onOpenMusicSheet,
                     onOpenAiSheet = onOpenAiSheet,
                     onOpenBridgeSheet = onOpenBridgeSheet,
                     onOpenSettingsSheet = onOpenSettingsSheet
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 LikeGoalBar(
                     currentLikes = uiState.currentLikes,
                     goalTarget = uiState.settings.likeGoalTarget
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(5.dp))
 
-                // Two-column HUD: Left (Ticker + Chalkboard Rules) | Right (Hanging Menu Board)
+                // Two-column HUD kept compact at top: Left (Ticker + Chalkboard) | Right (Menu Board)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.Top
                 ) {
                     Column(
                         modifier = Modifier.weight(0.95f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (uiState.tickerItems.isNotEmpty()) {
                             LiveOrderTickerCard(uiState = uiState)
@@ -274,11 +278,13 @@ private fun TopHeaderBar(
     shopName: String,
     seatedCount: Int,
     servedCount: Int,
+    mp3Count: Int,
     connectionState: BridgeConnectionState,
     broadcastMode: Boolean,
     audioActive: Boolean,
     onToggleSoundQuick: () -> Unit,
     onToggleBroadcastMode: () -> Unit,
+    onOpenMusicSheet: () -> Unit,
     onOpenAiSheet: () -> Unit,
     onOpenBridgeSheet: () -> Unit,
     onOpenSettingsSheet: () -> Unit
@@ -293,39 +299,39 @@ private fun TopHeaderBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .weight(1f, fill = false)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceGlassDark)
-                .border(1.dp, MilkTeaAmber.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                .border(1.dp, MilkTeaAmber.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
                 .clickable(onClick = onOpenSettingsSheet)
-                .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
+                .padding(start = 4.dp, end = 8.dp, top = 3.dp, bottom = 3.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
                     .background(MilkTeaAmber)
             ) {
-                Text(text = "☕", fontSize = 15.sp)
+                Text(text = "☕", fontSize = 13.sp)
             }
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Column {
                 Text(
                     text = shopName,
                     color = WarmCream,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
-                        text = "🪑 $seatedCount  •  🍽️ $servedCount",
+                        text = "🪑$seatedCount • 🍽️$servedCount",
                         color = GoldenVip,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     val dotColor = when (connectionState) {
@@ -336,7 +342,7 @@ private fun TopHeaderBar(
                     }
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(dotColor)
                     )
@@ -346,14 +352,31 @@ private fun TopHeaderBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             if (!broadcastMode) {
+                IconButton(
+                    onClick = onOpenMusicSheet,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceGlassDark)
+                        .testTag("music_playlist_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = "MP3 Music Playlist ($mp3Count/5)",
+                        tint = if (mp3Count > 0) Color(0xFF80CBC4) else WarmCream,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
                 IconButton(
                     onClick = onToggleSoundQuick,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("sound_toggle_button")
@@ -362,7 +385,7 @@ private fun TopHeaderBar(
                         imageVector = if (audioActive) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                         contentDescription = if (audioActive) "Mute Game Audio" else "Enable Game Audio",
                         tint = if (audioActive) GoldenVip else Color(0xFFFF8A80),
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -370,7 +393,7 @@ private fun TopHeaderBar(
                     onClick = onOpenAiSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("ai_host_button")
@@ -379,7 +402,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = "AI Tea Shop Co-Host",
                         tint = GoldenVip,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -387,7 +410,7 @@ private fun TopHeaderBar(
                     onClick = onOpenBridgeSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("bridge_button")
@@ -396,7 +419,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.LiveTv,
                         contentDescription = "TikTok Live Bridge",
                         tint = if (connectionState is BridgeConnectionState.Connected) Color(0xFF69F0AE) else WarmCream,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -404,7 +427,7 @@ private fun TopHeaderBar(
                     onClick = onOpenSettingsSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("settings_button")
@@ -413,7 +436,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.Settings,
                         contentDescription = "Shop Settings",
                         tint = WarmCream,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -423,7 +446,7 @@ private fun TopHeaderBar(
                 onClick = onToggleBroadcastMode,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(38.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
                     .background(if (broadcastMode) Color(0x55000000) else MilkTeaAmber)
                     .testTag("broadcast_mode_button")
@@ -432,7 +455,7 @@ private fun TopHeaderBar(
                     imageVector = if (broadcastMode) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                     contentDescription = if (broadcastMode) "Show Host Controls" else "Clean Broadcast Mode",
                     tint = if (broadcastMode) WarmCream.copy(alpha = 0.8f) else EspressoDark,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -448,9 +471,9 @@ private fun LikeGoalBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(SurfaceGlassDark)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -460,29 +483,29 @@ private fun LikeGoalBar(
             Text(
                 text = "🔥 Like Goal • ပန်းတိုင်",
                 color = WarmCream,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = "$currentLikes / $goalTarget ❤️",
                 color = GoldenVip,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             )
         }
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(7.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
                 .background(Color.White.copy(alpha = 0.16f))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(progress.coerceAtLeast(0.03f))
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(3.dp))
                     .background(
                         Brush.horizontalGradient(listOf(RosePink, GoldenVip))
                     )
@@ -496,23 +519,23 @@ private fun LiveOrderTickerCard(uiState: TeaShopUiState) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Color(0xBD1B100A))
-            .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .border(0.8.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
         uiState.tickerItems.take(2).forEach { item ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = if (item.isVip) "👑 " else "• ",
                     color = GoldenVip,
-                    fontSize = 11.sp
+                    fontSize = 9.5.sp
                 )
                 Text(
                     text = "${item.viewerName}: ${item.actionText}",
                     color = if (item.isVip) GoldenVip else WarmCream,
-                    fontSize = 11.sp,
+                    fontSize = 9.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -526,37 +549,37 @@ private fun HowToPlayChalkboard() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(10.dp))
-            .clip(RoundedCornerShape(10.dp))
-            .background(ChalkboardGreen.copy(alpha = 0.92f))
-            .border(1.5.dp, ChalkboardBorder, RoundedCornerShape(10.dp))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .shadow(3.dp, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .background(ChalkboardGreen.copy(alpha = 0.90f))
+            .border(1.2.dp, ChalkboardBorder, RoundedCornerShape(8.dp))
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
         Text(
             text = "📋 ကစားနည်း:",
             color = GoldenVip,
-            fontSize = 11.sp,
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "💬 Comment → ဝင်ထိုင်ပြီး မှာစား",
+            text = "💬 Comment → ဝင်ထိုင် မှာစား",
             color = WarmCream,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "➕ Follow → ဝင်ထိုင် (Follow)",
+            text = "➕ Follow → ဝင်ထိုင်",
             color = WarmCream,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "🎁 Tip/Gift → VIP စားပွဲ + 🍰",
+            text = "🎁 Tip/Gift → VIP စားပွဲ",
             color = Color(0xFFFFE082),
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -573,12 +596,12 @@ private fun HangingMenuBoard(
 
     Column(
         modifier = modifier
-            .shadow(6.dp, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
+            .shadow(4.dp, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(Color(0xDD2A170E))
-            .border(1.5.dp, MilkTeaAmber.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .border(1.2.dp, MilkTeaAmber.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 7.dp, vertical = 4.dp)
             .testTag("menu_board")
     ) {
         Row(
@@ -589,7 +612,7 @@ private fun HangingMenuBoard(
             Text(
                 text = "မီနူး",
                 color = GoldenVip,
-                fontSize = 12.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.width(4.dp))
@@ -597,25 +620,25 @@ private fun HangingMenuBoard(
                 imageVector = Icons.Filled.RestaurantMenu,
                 contentDescription = "Open Menu Keywords",
                 tint = GoldenVip,
-                modifier = Modifier.size(12.dp)
+                modifier = Modifier.size(11.dp)
             )
         }
 
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 leftItems.forEach { dish ->
                     Text(
-                        text = "${dish.emoji} ${dish.burmeseName}",
+                        text = "${dish.emoji}${dish.burmeseName}",
                         color = WarmCream,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -623,13 +646,13 @@ private fun HangingMenuBoard(
             }
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 rightItems.forEach { dish ->
                     Text(
-                        text = "${dish.emoji} ${dish.burmeseName}",
+                        text = "${dish.emoji}${dish.burmeseName}",
                         color = WarmCream,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -637,19 +660,19 @@ private fun HangingMenuBoard(
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(5.dp))
                 .background(GoldenVip.copy(alpha = 0.16f))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 4.dp, vertical = 1.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "🎁 Tip = VIP စားပွဲ + 🍰",
                 color = GoldenVip,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )

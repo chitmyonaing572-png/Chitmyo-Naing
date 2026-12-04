@@ -188,6 +188,12 @@ sealed class BridgeConnectionState {
 }
 
 @Immutable
+data class Mp3Track(
+    val uri: String,
+    val title: String
+)
+
+@Immutable
 data class ShopSettings(
     val shopName: String = "M&T လက်ဖက်ရည်ဆိုင်",
     val tiktokHandle: String = "",
@@ -199,7 +205,8 @@ data class ShopSettings(
     val ttsEnabled: Boolean = true,
     val localServerEnabled: Boolean = true,
     val localServerPort: Int = 8765,
-    val allTimeOrdersServed: Int = 0
+    val allTimeOrdersServed: Int = 0,
+    val mp3Playlist: List<Mp3Track> = emptyList()
 )
 
 @Immutable
@@ -217,5 +224,7 @@ data class TeaShopUiState(
     val connectionState: BridgeConnectionState = BridgeConnectionState.Disconnected,
     val localIpAddress: String = "127.0.0.1",
     val bridgeLogs: List<String> = emptyList(),
-    val vipAnnouncement: String? = null
+    val vipAnnouncement: String? = null,
+    val currentMp3Title: String? = null,
+    val ttsBurmeseReady: Boolean = false
 )

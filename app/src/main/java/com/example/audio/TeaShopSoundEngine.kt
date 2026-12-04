@@ -1,12 +1,19 @@
 package com.example.audio
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.net.Uri
+import com.example.model.Mp3Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -14,12 +21,14 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Pure-Android synthesized tea-shop SFX and cozy background ambiance engine.
- * Pre-renders crisp multi-harmonic PCM audio on background threads so every action
- * (orders, tray service, VIP gifts, follows, likes) always has lively audio without
- * needing external audio assets or TTS engines.
+ * Tea-shop audio engine:
+ * - Plays up to 5 user-selected MP3 background songs continuously in a loop via MediaPlayer
+ * - Falls back to synthesized cozy tea-shop ambiance when no custom MP3 is added
+ * - Plays crisp multi-harmonic SFX (order bell, tray delivery, VIP fanfare, follow, like pop)
+ * - Supports automatic volume ducking while Burmese TTS announces viewer orders
  */
 class TeaShopSoundEngine(
+    private val context: Context,
     private val scope: CoroutineScope
 ) {
     private val sampleRate = 22050
@@ -33,8 +42,18 @@ class TeaShopSoundEngine(
     @Volatile
     private var inForeground = true
 
+    @Volatile
+    private var duckedForVoice = false
+
+    private var playlist: List<Mp3Track> = emptyList()
+    private var currentTrackIndex = 0
+    private var mediaPlayer: MediaPlayer? = null
+
     private var bgmTrack: AudioTrack? = null
     private var bgmJob: Job? = null
+
+    private val _currentMp3Title = MutableStateFlow<String?>(null)
+    val currentMp3Title: StateFlow<String?> = _currentMp3Title.asStateFlow()
 
     private val orderBellPcm: ShortArray by lazy {
         renderMelody(
@@ -95,7 +114,6 @@ class TeaShopSoundEngine(
     }
 
     private val bgmLoopPcm: ShortArray by lazy {
-        // Gentle 6-second warm Myanmar pentatonic acoustic tea-shop chime loop
         val notes = listOf(
             ToneNote(freq = 261.63, startSec = 0.00, durSec = 0.55, amp = 0.14),
             ToneNote(freq = 329.63, startSec = 0.45, durSec = 0.50, amp = 0.13),
@@ -112,12 +130,37 @@ class TeaShopSoundEngine(
         renderMelody(notes, totalSec = 6.2)
     }
 
-    fun updateAudioConfig(sfx: Boolean, bgm: Boolean) {
+    @Synchronized
+    fun updateAudioConfig(sfx: Boolean, bgm: Boolean, tracks: List<Mp3Track>) {
+        val playlistChanged = tracks != playlist
         sfxEnabled = sfx
         bgmEnabled = bgm
+        playlist = tracks.take(5)
+        if (currentTrackIndex >= playlist.size) {
+            currentTrackIndex = 0
+        }
+        if (playlistChanged) {
+            stopMp3Player()
+        }
         syncBgmState()
     }
 
+    @Synchronized
+    fun playMp3At(index: Int) {
+        if (index !in playlist.indices) return
+        currentTrackIndex = index
+        stopMp3Player()
+        bgmEnabled = true
+        syncBgmState()
+    }
+
+    @Synchronized
+    fun setDuckedForVoice(ducked: Boolean) {
+        duckedForVoice = ducked
+        applyCurrentBgmVolume()
+    }
+
+    @Synchronized
     fun setAppForeground(foreground: Boolean) {
         inForeground = foreground
         syncBgmState()
@@ -168,14 +211,129 @@ class TeaShopSoundEngine(
     @Synchronized
     private fun syncBgmState() {
         val shouldPlay = bgmEnabled && inForeground
-        if (shouldPlay && bgmJob?.isActive != true) {
-            startBgmLoop()
-        } else if (!shouldPlay) {
-            stopBgmLoop()
+        if (!shouldPlay) {
+            stopMp3Player()
+            stopSynthBgm()
+            _currentMp3Title.value = null
+            return
+        }
+
+        if (playlist.isNotEmpty()) {
+            stopSynthBgm()
+            if (mediaPlayer == null) {
+                startMp3Track(currentTrackIndex)
+            } else {
+                try {
+                    if (mediaPlayer?.isPlaying == false) {
+                        mediaPlayer?.start()
+                    }
+                    applyCurrentBgmVolume()
+                } catch (_: Exception) {
+                    stopMp3Player()
+                    startMp3Track(currentTrackIndex)
+                }
+            }
+        } else {
+            stopMp3Player()
+            _currentMp3Title.value = null
+            if (bgmJob?.isActive != true) {
+                startSynthBgmLoop()
+            } else {
+                applyCurrentBgmVolume()
+            }
         }
     }
 
-    private fun startBgmLoop() {
+    private fun applyCurrentBgmVolume() {
+        val mpVol = if (duckedForVoice) 0.14f else 0.45f
+        val synthVol = if (duckedForVoice) 0.08f else 0.24f
+        try {
+            mediaPlayer?.setVolume(mpVol, mpVol)
+        } catch (_: Exception) {
+        }
+        try {
+            bgmTrack?.setVolume(synthVol)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun startMp3Track(index: Int, attemptsLeft: Int = playlist.size) {
+        if (playlist.isEmpty() || attemptsLeft <= 0) {
+            stopMp3Player()
+            _currentMp3Title.value = null
+            if (bgmEnabled && inForeground) {
+                startSynthBgmLoop()
+            }
+            return
+        }
+
+        val safeIndex = index % playlist.size
+        currentTrackIndex = safeIndex
+        val track = playlist[safeIndex]
+        try {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                setDataSource(context, Uri.parse(track.uri))
+                setOnPreparedListener { player ->
+                    synchronized(this@TeaShopSoundEngine) {
+                        if (mediaPlayer !== player || !bgmEnabled || !inForeground) {
+                            return@setOnPreparedListener
+                        }
+                        val mpVol = if (duckedForVoice) 0.14f else 0.45f
+                        player.setVolume(mpVol, mpVol)
+                        player.start()
+                        _currentMp3Title.value = track.title
+                    }
+                }
+                setOnCompletionListener { player ->
+                    synchronized(this@TeaShopSoundEngine) {
+                        if (mediaPlayer !== player) return@setOnCompletionListener
+                        stopMp3Player()
+                        if (bgmEnabled && inForeground && playlist.isNotEmpty()) {
+                            val next = (currentTrackIndex + 1) % playlist.size
+                            startMp3Track(next, playlist.size)
+                        }
+                    }
+                }
+                setOnErrorListener { player, _, _ ->
+                    synchronized(this@TeaShopSoundEngine) {
+                        if (mediaPlayer !== player) return@setOnErrorListener true
+                        stopMp3Player()
+                        if (bgmEnabled && inForeground && playlist.isNotEmpty()) {
+                            val next = (currentTrackIndex + 1) % playlist.size
+                            startMp3Track(next, attemptsLeft - 1)
+                        }
+                    }
+                    true
+                }
+                prepareAsync()
+            }
+            mediaPlayer = mp
+        } catch (_: Exception) {
+            stopMp3Player()
+            val next = (safeIndex + 1) % playlist.size
+            startMp3Track(next, attemptsLeft - 1)
+        }
+    }
+
+    private fun stopMp3Player() {
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {
+        }
+        mediaPlayer = null
+    }
+
+    private fun startSynthBgmLoop() {
         bgmJob?.cancel()
         bgmJob = scope.launch(Dispatchers.Default) {
             try {
@@ -201,10 +359,10 @@ class TeaShopSoundEngine(
 
                 track.write(pcm, 0, pcm.size)
                 track.setLoopPoints(0, pcm.size, -1)
-                track.setVolume(0.24f)
+                track.setVolume(if (duckedForVoice) 0.08f else 0.24f)
                 bgmTrack = track
                 track.play()
-                while (isActive && bgmEnabled && inForeground) {
+                while (isActive && bgmEnabled && inForeground && playlist.isEmpty()) {
                     delay(500L)
                 }
             } catch (_: Exception) {
@@ -219,7 +377,7 @@ class TeaShopSoundEngine(
         }
     }
 
-    private fun stopBgmLoop() {
+    private fun stopSynthBgm() {
         bgmJob?.cancel()
         bgmJob = null
         try {
@@ -233,7 +391,8 @@ class TeaShopSoundEngine(
     fun release() {
         sfxEnabled = false
         bgmEnabled = false
-        stopBgmLoop()
+        stopMp3Player()
+        stopSynthBgm()
     }
 
     private data class ToneNote(
@@ -256,7 +415,6 @@ class TeaShopSoundEngine(
                 val t = i.toDouble() / sampleRate
                 val attack = if (i < attackSamples) i.toDouble() / attackSamples else 1.0
                 val decay = exp(-5.0 * (i.toDouble() / durSamples))
-                // Warm marimba/bell timbre: fundamental + soft 2nd harmonic
                 val wave = sin(2.0 * PI * note.freq * t) * 0.80 +
                     sin(2.0 * PI * (note.freq * 2.0) * t) * 0.20
                 mix[idx] += wave * note.amp * attack * decay

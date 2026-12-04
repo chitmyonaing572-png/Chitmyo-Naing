@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
 import com.example.ui.AiCoHostSheet
+import com.example.ui.BackgroundMusicSheet
 import com.example.ui.MenuKeywordsDialog
 import com.example.ui.ShopSettingsSheet
 import com.example.ui.TeaShopStageScreen
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val aiUiState by viewModel.aiUiState.collectAsStateWithLifecycle()
 
+                var showMusicSheet by remember { mutableStateOf(false) }
                 var showAiSheet by remember { mutableStateOf(false) }
                 var showBridgeSheet by remember { mutableStateOf(false) }
                 var showSettingsSheet by remember { mutableStateOf(false) }
@@ -74,11 +76,25 @@ class MainActivity : ComponentActivity() {
                     onQuickFollow = viewModel::triggerQuickFollow,
                     onQuickGift = viewModel::triggerQuickGift,
                     onQuickLikeBurst = viewModel::triggerQuickLikeBurst,
+                    onOpenMusicSheet = { showMusicSheet = true },
                     onOpenAiSheet = { showAiSheet = true },
                     onOpenBridgeSheet = { showBridgeSheet = true },
                     onOpenSettingsSheet = { showSettingsSheet = true },
                     onOpenMenuDialog = { showMenuDialog = true }
                 )
+
+                if (showMusicSheet) {
+                    BackgroundMusicSheet(
+                        settings = uiState.settings,
+                        currentMp3Title = uiState.currentMp3Title,
+                        ttsBurmeseReady = uiState.ttsBurmeseReady,
+                        onAddMp3Tracks = viewModel::addMp3Tracks,
+                        onPlayMp3Track = viewModel::playMp3Track,
+                        onRemoveMp3Track = viewModel::removeMp3Track,
+                        onTestBurmeseVoice = viewModel::testBurmeseVoice,
+                        onDismiss = { showMusicSheet = false }
+                    )
+                }
 
                 if (showAiSheet) {
                     AiCoHostSheet(
@@ -108,6 +124,12 @@ class MainActivity : ComponentActivity() {
                     ShopSettingsSheet(
                         settings = uiState.settings,
                         sessionOrdersServed = uiState.sessionOrdersServed,
+                        ttsBurmeseReady = uiState.ttsBurmeseReady,
+                        onOpenMusicSheet = {
+                            showSettingsSheet = false
+                            showMusicSheet = true
+                        },
+                        onTestBurmeseVoice = viewModel::testBurmeseVoice,
                         onSave = viewModel::saveSettings,
                         onClearAllTables = viewModel::clearAllTables,
                         onDismiss = { showSettingsSheet = false }

@@ -1,5 +1,10 @@
 package com.example.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,10 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,10 +59,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BridgeConnectionState
@@ -301,6 +313,9 @@ fun TikTokBridgeSheet(
 fun ShopSettingsSheet(
     settings: ShopSettings,
     sessionOrdersServed: Int,
+    ttsBurmeseReady: Boolean,
+    onOpenMusicSheet: () -> Unit,
+    onTestBurmeseVoice: () -> Unit,
     onSave: (
         shopName: String,
         tiktokHandle: String,
@@ -415,10 +430,40 @@ fun ShopSettingsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("အသံဖြင့် ကြေညာမည် (TTS Voice)", color = WarmCream, fontSize = 14.sp)
-                    Text("Order ဝင်လာတိုင်း အသံထွက်ဖတ်ပေးမည်", color = MutedSepia, fontSize = 11.sp)
+                    Text("အသံဖြင့် ကြေညာမည် (မြန်မာ TTS)", color = WarmCream, fontSize = 14.sp)
+                    Text(
+                        text = if (ttsBurmeseReady) {
+                            "🟢 မြန်မာအသံ အဆင်သင့်ဖြစ်ပါပြီ"
+                        } else {
+                            "🟡 ဖုန်းထဲ မြန်မာ TTS Data ထည့်ရန်လိုအပ်ပါသည်"
+                        },
+                        color = if (ttsBurmeseReady) Color(0xFF81C784) else GoldenVip,
+                        fontSize = 11.sp
+                    )
                 }
                 Switch(checked = ttsEnabled, onCheckedChange = { ttsEnabled = it })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenMusicSheet,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp), tint = GoldenVip)
+                    Spacer(Modifier.width(4.dp))
+                    Text("MP3 သီချင်း (${settings.mp3Playlist.size}/5)", color = GoldenVip, fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = onTestBurmeseVoice,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp), tint = WarmCream)
+                    Spacer(Modifier.width(4.dp))
+                    Text("အသံစမ်းရန်", color = WarmCream, fontSize = 11.sp)
+                }
             }
 
             Row(
@@ -752,4 +797,208 @@ fun AiCoHostSheet(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BackgroundMusicSheet(
+    settings: ShopSettings,
+    currentMp3Title: String?,
+    ttsBurmeseReady: Boolean,
+    onAddMp3Tracks: (List<Uri>) -> Unit,
+    onPlayMp3Track: (Int) -> Unit,
+    onRemoveMp3Track: (Int) -> Unit,
+    onTestBurmeseVoice: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val pickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onAddMp3Tracks(uris)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SurfaceCardWarm,
+        contentColor = WarmCream
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "🎵 နောက်ခံသီချင်း MP3 (၅ ပုဒ်အထိ) & မြန်မာအသံ",
+                color = GoldenVip,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = "ဖုန်းထဲက MP3 သီချင်း ၅ ပုဒ်အထိ ရွေးထည့်ထားနိုင်ပါသည် (အလှည့်ကျ အဆက်မပြတ် ဖွင့်ပေးပါမည်):",
+                color = MutedSepia,
+                fontSize = 12.sp
+            )
+
+            if (!currentMp3Title.isNullOrEmpty() && settings.bgmEnabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1B3B2B))
+                        .border(1.dp, Color(0xFF69F0AE).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = "🎶 ယခုဖွင့်နေသည်: $currentMp3Title",
+                        color = Color(0xFFB9F6CA),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Button(
+                onClick = { pickerLauncher.launch(arrayOf("audio/*")) },
+                enabled = settings.mp3Playlist.size < 5,
+                colors = ButtonDefaults.buttonColors(containerColor = MilkTeaAmber, contentColor = EspressoDark),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (settings.mp3Playlist.size >= 5) {
+                        "သီချင်း ၅ ပုဒ် ပြည့်ပါပြီ (${settings.mp3Playlist.size}/5)"
+                    } else {
+                        "ဖုန်းထဲမှ MP3 သီချင်း ရွေးထည့်မည် (${settings.mp3Playlist.size}/5)"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (settings.mp3Playlist.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(EspressoDark)
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "လက်ရှိတွင် ဆိုင်တွင်းတေးသံစဉ် ဖွင့်ထားပါသည်။ အပေါ်ကခလုတ်ကို နှိပ်ပြီး ကိုယ်ပိုင် MP3 ၅ ပုဒ်အထိ ထည့်နိုင်ပါသည်။",
+                        color = MutedSepia,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    settings.mp3Playlist.forEachIndexed { idx, track ->
+                        val isPlaying = track.title == currentMp3Title
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EspressoDark)
+                                .border(
+                                    width = if (isPlaying) 1.2.dp else 0.8.dp,
+                                    color = if (isPlaying) GoldenVip else Color.White.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onPlayMp3Track(idx) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = "Play ${track.title}",
+                                tint = if (isPlaying) GoldenVip else WarmCream,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${idx + 1}. ${track.title}",
+                                color = if (isPlaying) GoldenVip else WarmCream,
+                                fontSize = 13.sp,
+                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { onRemoveMp3Track(idx) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "Remove track",
+                                    tint = Color(0xFFFF8A80),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+            Text(
+                text = "🗣️ မြန်မာအသံ (Burmese Voice Announcer)",
+                color = MilkTeaAmber,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = if (ttsBurmeseReady) {
+                    "🟢 ဖုန်းထဲမှာ မြန်မာ TTS အသံ ရှိပါသည် (Order ဝင်တိုင်း မြန်မာလို ဖတ်ပေးပါမည်)"
+                } else {
+                    "🟡 ဖုန်းထဲမှာ မြန်မာ TTS အသံဖိုင် (my-MM) မရှိသေးပါ — Google Speech Services ထဲမှ Myanmar Voice ထည့်သွင်းပါ"
+                },
+                color = if (ttsBurmeseReady) Color(0xFFA5D6A7) else GoldenVip,
+                fontSize = 12.sp
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onTestBurmeseVoice,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("မြန်မာအသံ စမ်းနားထောင်မည်", color = WarmCream, fontSize = 11.sp)
+                }
+
+                if (!ttsBurmeseReady) {
+                    Button(
+                        onClick = {
+                            try {
+                                val installIntent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                                context.startActivity(installIntent)
+                            } catch (_: Exception) {
+                                try {
+                                    context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                                } catch (_: Exception) {
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MilkTeaAmber, contentColor = EspressoDark),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("မြန်မာအသံ ထည့်မည်", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
 

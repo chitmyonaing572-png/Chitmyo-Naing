@@ -1,8 +1,12 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import android.media.AudioAttributes
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
@@ -15,6 +19,7 @@ import com.example.model.BridgeConnectionState
 import com.example.model.DishType
 import com.example.model.FloatingReaction
 import com.example.model.LiveEventType
+import com.example.model.Mp3Track
 import com.example.model.OrderTickerItem
 import com.example.model.PatronStyle
 import com.example.model.SeatedCustomer
@@ -44,7 +49,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
 
     private val preferences = TeaShopPreferences(application)
     private val bridge = TikTokLiveBridge(viewModelScope)
-    private val soundEngine = TeaShopSoundEngine(viewModelScope)
+    private val soundEngine = TeaShopSoundEngine(application, viewModelScope)
     private val aiAssistant = TeaShopAiAssistant()
 
     private val _uiState = MutableStateFlow(
@@ -65,6 +70,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     private var ttsReady = false
     private var ttsSupportsBurmese = false
     private var wasConnected = false
+    private var activeUtterances = 0
 
     private val avatarPalette = listOf(
         Color(0xFFE57373),
@@ -84,38 +90,117 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         startWaiterLoop()
     }
 
-    private fun initTts() {
-        tts = TextToSpeech(getApplication()) { status ->
+    private fun initTts(preferGoogleEngine: Boolean = true) {
+        val app = getApplication<Application>()
+        val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
-                tts?.setAudioAttributes(
+                val engine = tts ?: return@OnInitListener
+                engine.setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
-                val myLocale = Locale("my", "MM")
-                val res = tts?.setLanguage(myLocale)
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    ttsSupportsBurmese = false
-                    tts?.setLanguage(Locale.US)
-                } else {
-                    ttsSupportsBurmese = true
+                engine.setSpeechRate(1.0f)
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        activeUtterances++
+                        soundEngine.setDuckedForVoice(true)
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        activeUtterances = (activeUtterances - 1).coerceAtLeast(0)
+                        if (activeUtterances == 0) soundEngine.setDuckedForVoice(false)
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        activeUtterances = (activeUtterances - 1).coerceAtLeast(0)
+                        if (activeUtterances == 0) soundEngine.setDuckedForVoice(false)
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        activeUtterances = (activeUtterances - 1).coerceAtLeast(0)
+                        if (activeUtterances == 0) soundEngine.setDuckedForVoice(false)
+                    }
+                })
+
+                val burmeseVoice = try {
+                    engine.voices?.firstOrNull {
+                        it.locale.language.equals("my", ignoreCase = true) && !it.isNetworkConnectionRequired
+                    } ?: engine.voices?.firstOrNull {
+                        it.locale.language.equals("my", ignoreCase = true)
+                    }
+                } catch (_: Exception) {
+                    null
                 }
+
+                if (burmeseVoice != null) {
+                    engine.voice = burmeseVoice
+                    ttsSupportsBurmese = true
+                } else {
+                    val localesToTry = listOf(
+                        Locale("my", "MM"),
+                        Locale("my"),
+                        Locale.forLanguageTag("my-MM")
+                    )
+                    var matched = false
+                    for (loc in localesToTry) {
+                        val res = engine.setLanguage(loc)
+                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                            matched = true
+                            break
+                        }
+                    }
+                    ttsSupportsBurmese = matched
+                    if (!matched) {
+                        engine.setLanguage(Locale.US)
+                    }
+                }
+
                 ttsReady = true
+                _uiState.update { it.copy(ttsBurmeseReady = ttsSupportsBurmese) }
+            } else if (preferGoogleEngine) {
+                // Retry with system default TTS engine if Google TTS wasn't available
+                tts?.shutdown()
+                initTts(preferGoogleEngine = false)
             }
         }
+
+        tts = if (preferGoogleEngine) {
+            try {
+                TextToSpeech(app, listener, "com.google.android.tts")
+            } catch (_: Exception) {
+                TextToSpeech(app, listener)
+            }
+        } else {
+            TextToSpeech(app, listener)
+        }
     }
+
+    private data class BridgeAndAudioSnapshot(
+        val settings: com.example.model.ShopSettings,
+        val connState: BridgeConnectionState,
+        val logs: List<String>,
+        val mp3Title: String?
+    )
 
     private fun observeSettingsAndBridge() {
         viewModelScope.launch {
             combine(
                 preferences.settingsFlow,
                 bridge.connectionState,
-                bridge.logs
-            ) { settings, connState, logs ->
-                Triple(settings, connState, logs)
-            }.collect { (settings, connState, logs) ->
-                soundEngine.updateAudioConfig(settings.sfxEnabled, settings.bgmEnabled)
+                bridge.logs,
+                soundEngine.currentMp3Title
+            ) { settings, connState, logs, mp3Title ->
+                BridgeAndAudioSnapshot(settings, connState, logs, mp3Title)
+            }.collect { snap ->
+                val settings = snap.settings
+                val connState = snap.connState
+                val logs = snap.logs
+                val mp3Title = snap.mp3Title
+
+                soundEngine.updateAudioConfig(settings.sfxEnabled, settings.bgmEnabled, settings.mp3Playlist)
                 val isNowConnected = connState is BridgeConnectionState.Connected
                 if (isNowConnected && !wasConnected) {
                     soundEngine.playConnectSuccess()
@@ -132,7 +217,8 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                         settings = settings,
                         connectionState = connState,
                         bridgeLogs = logs,
-                        localIpAddress = bridge.getDeviceLocalIp()
+                        localIpAddress = bridge.getDeviceLocalIp(),
+                        currentMp3Title = mp3Title
                     )
                 }
             }
@@ -453,19 +539,20 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
 
         if (_uiState.value.settings.ttsEnabled && ttsReady) {
             val announcement = if (ttsSupportsBurmese) {
-                if (isVip) {
-                    "$viewerName VIP စားပွဲ ကြိုဆိုပါတယ်"
-                } else {
-                    "$viewerName ${dish.burmeseName} မှာပါတယ်"
+                when {
+                    isVip -> "$viewerName ရွှေရောင် VIP စားပွဲ ကြိုဆိုပါတယ်"
+                    isFollow -> "$viewerName Follow လုပ်ပေးလို့ ကျေးဇူးပါ"
+                    else -> "$viewerName က ${dish.burmeseName} မှာပါတယ်"
                 }
             } else {
                 if (isVip) {
                     "VIP welcome $viewerName"
                 } else {
-                    "$viewerName ordered ${dish.englishName}"
+                    "$viewerName ${dish.englishName}"
                 }
             }
-            tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+            val queueMode = if (activeUtterances >= 2) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            tts?.speak(announcement, queueMode, null, UUID.randomUUID().toString())
         }
     }
 
@@ -634,7 +721,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         val anyAudioOn = current.sfxEnabled || current.bgmEnabled
         val next = !anyAudioOn
         if (next) {
-            soundEngine.updateAudioConfig(sfx = true, bgm = true)
+            soundEngine.updateAudioConfig(sfx = true, bgm = true, tracks = current.mp3Playlist)
             soundEngine.playOrderBell()
         }
         viewModelScope.launch {
@@ -644,8 +731,90 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun addMp3Tracks(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val resolver = getApplication<Application>().contentResolver
+        val added = uris.mapNotNull { uri ->
+            try {
+                resolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            val name = resolveDisplayName(uri)
+            Mp3Track(uri = uri.toString(), title = name)
+        }
+        viewModelScope.launch {
+            preferences.updateSettings { current ->
+                val merged = (current.mp3Playlist + added)
+                    .distinctBy { it.uri }
+                    .take(5)
+                current.copy(
+                    mp3Playlist = merged,
+                    bgmEnabled = true
+                )
+            }
+        }
+        soundEngine.playConnectSuccess()
+    }
+
+    fun removeMp3Track(index: Int) {
+        viewModelScope.launch {
+            preferences.updateSettings { current ->
+                val updated = current.mp3Playlist.filterIndexed { idx, _ -> idx != index }
+                current.copy(mp3Playlist = updated)
+            }
+        }
+    }
+
+    fun playMp3Track(index: Int) {
+        soundEngine.playMp3At(index)
+        viewModelScope.launch {
+            preferences.updateSettings { it.copy(bgmEnabled = true) }
+        }
+    }
+
+    fun testBurmeseVoice() {
+        soundEngine.playOrderBell()
+        if (ttsReady) {
+            val msg = if (ttsSupportsBurmese) {
+                "မင်္ဂလာပါ၊ လက်ဖက်ရည်ဆိုင်မှ ကြိုဆိုပါတယ်"
+            } else {
+                "Welcome to TeaShop Live"
+            }
+            tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        val resolver = getApplication<Application>().contentResolver
+        try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val raw = cursor.getString(idx)
+                        if (!raw.isNullOrBlank()) return raw.substringBeforeLast(".")
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return uri.lastPathSegment?.substringAfterLast("/")?.substringBeforeLast(".") ?: "Song"
+    }
+
     fun setAppForeground(foreground: Boolean) {
         soundEngine.setAppForeground(foreground)
+        if (foreground && !ttsSupportsBurmese) {
+            try {
+                tts?.stop()
+                tts?.shutdown()
+            } catch (_: Exception) {
+            }
+            ttsReady = false
+            initTts(preferGoogleEngine = true)
+        }
     }
 
     fun saveSettings(
