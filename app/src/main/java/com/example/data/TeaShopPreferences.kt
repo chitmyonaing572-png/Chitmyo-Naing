@@ -22,42 +22,45 @@ class TeaShopPreferences(private val context: Context) {
         val WS_URL = stringPreferencesKey("ws_url")
         val LIKE_GOAL = intPreferencesKey("like_goal")
         val SEAT_DURATION_SEC = intPreferencesKey("seat_duration_sec")
+        val SFX_ENABLED = booleanPreferencesKey("sfx_enabled")
+        val BGM_ENABLED = booleanPreferencesKey("bgm_enabled")
         val TTS_ENABLED = booleanPreferencesKey("tts_enabled")
         val LOCAL_SERVER_ENABLED = booleanPreferencesKey("local_server_enabled")
         val ALL_TIME_ORDERS = intPreferencesKey("all_time_orders")
     }
 
-    val settingsFlow: Flow<ShopSettings> = context.teaShopDataStore.data.map { prefs ->
-        ShopSettings(
+    private fun readSettings(prefs: Preferences): ShopSettings {
+        val savedWs = prefs[Keys.WS_URL].orEmpty()
+        val cleanWs = if (savedWs == "ws://192.168.1.100:8081") "" else savedWs
+        return ShopSettings(
             shopName = prefs[Keys.SHOP_NAME] ?: "M&T လက်ဖက်ရည်ဆိုင်",
-            tiktokHandle = prefs[Keys.TIKTOK_HANDLE] ?: "@mt_teashop",
-            webSocketUrl = prefs[Keys.WS_URL] ?: "ws://192.168.1.100:8081",
+            tiktokHandle = prefs[Keys.TIKTOK_HANDLE] ?: "",
+            webSocketUrl = cleanWs,
             likeGoalTarget = prefs[Keys.LIKE_GOAL] ?: 2000,
             seatDurationSec = prefs[Keys.SEAT_DURATION_SEC] ?: 90,
-            ttsEnabled = prefs[Keys.TTS_ENABLED] ?: false,
+            sfxEnabled = prefs[Keys.SFX_ENABLED] ?: true,
+            bgmEnabled = prefs[Keys.BGM_ENABLED] ?: true,
+            ttsEnabled = prefs[Keys.TTS_ENABLED] ?: true,
             localServerEnabled = prefs[Keys.LOCAL_SERVER_ENABLED] ?: true,
             allTimeOrdersServed = prefs[Keys.ALL_TIME_ORDERS] ?: 0
         )
     }
 
+    val settingsFlow: Flow<ShopSettings> = context.teaShopDataStore.data.map { prefs ->
+        readSettings(prefs)
+    }
+
     suspend fun updateSettings(transform: (ShopSettings) -> ShopSettings) {
         context.teaShopDataStore.edit { prefs ->
-            val current = ShopSettings(
-                shopName = prefs[Keys.SHOP_NAME] ?: "M&T လက်ဖက်ရည်ဆိုင်",
-                tiktokHandle = prefs[Keys.TIKTOK_HANDLE] ?: "@mt_teashop",
-                webSocketUrl = prefs[Keys.WS_URL] ?: "ws://192.168.1.100:8081",
-                likeGoalTarget = prefs[Keys.LIKE_GOAL] ?: 2000,
-                seatDurationSec = prefs[Keys.SEAT_DURATION_SEC] ?: 90,
-                ttsEnabled = prefs[Keys.TTS_ENABLED] ?: false,
-                localServerEnabled = prefs[Keys.LOCAL_SERVER_ENABLED] ?: true,
-                allTimeOrdersServed = prefs[Keys.ALL_TIME_ORDERS] ?: 0
-            )
+            val current = readSettings(prefs)
             val updated = transform(current)
             prefs[Keys.SHOP_NAME] = updated.shopName
             prefs[Keys.TIKTOK_HANDLE] = updated.tiktokHandle
             prefs[Keys.WS_URL] = updated.webSocketUrl
             prefs[Keys.LIKE_GOAL] = updated.likeGoalTarget
             prefs[Keys.SEAT_DURATION_SEC] = updated.seatDurationSec
+            prefs[Keys.SFX_ENABLED] = updated.sfxEnabled
+            prefs[Keys.BGM_ENABLED] = updated.bgmEnabled
             prefs[Keys.TTS_ENABLED] = updated.ttsEnabled
             prefs[Keys.LOCAL_SERVER_ENABLED] = updated.localServerEnabled
             prefs[Keys.ALL_TIME_ORDERS] = updated.allTimeOrdersServed

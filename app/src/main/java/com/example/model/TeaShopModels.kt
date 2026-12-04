@@ -190,11 +190,13 @@ sealed class BridgeConnectionState {
 @Immutable
 data class ShopSettings(
     val shopName: String = "M&T လက်ဖက်ရည်ဆိုင်",
-    val tiktokHandle: String = "@mt_teashop",
-    val webSocketUrl: String = "ws://192.168.1.100:8081",
+    val tiktokHandle: String = "",
+    val webSocketUrl: String = "",
     val likeGoalTarget: Int = 2000,
     val seatDurationSec: Int = 90,
-    val ttsEnabled: Boolean = false,
+    val sfxEnabled: Boolean = true,
+    val bgmEnabled: Boolean = true,
+    val ttsEnabled: Boolean = true,
     val localServerEnabled: Boolean = true,
     val localServerPort: Int = 8765,
     val allTimeOrdersServed: Int = 0

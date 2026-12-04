@@ -6,10 +6,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
@@ -41,6 +45,21 @@ class MainActivity : ComponentActivity() {
                 var showSettingsSheet by remember { mutableStateOf(false) }
                 var showMenuDialog by remember { mutableStateOf(false) }
 
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> viewModel.setAppForeground(true)
+                            Lifecycle.Event.ON_PAUSE -> viewModel.setAppForeground(false)
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
+
                 // Exit Broadcast Mode with back press if active
                 BackHandler(enabled = uiState.broadcastMode) {
                     viewModel.toggleBroadcastMode()
@@ -50,6 +69,7 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     onToggleBroadcastMode = viewModel::toggleBroadcastMode,
                     onToggleAutoCrowd = viewModel::toggleAutoCrowd,
+                    onToggleSoundQuick = viewModel::toggleSoundQuick,
                     onSubmitManualOrder = viewModel::submitManualOrder,
                     onQuickFollow = viewModel::triggerQuickFollow,
                     onQuickGift = viewModel::triggerQuickGift,
@@ -76,8 +96,10 @@ class MainActivity : ComponentActivity() {
                         connectionState = uiState.connectionState,
                         localIpAddress = uiState.localIpAddress,
                         logs = uiState.bridgeLogs,
+                        onConnectDirectTikTok = viewModel::connectDirectTikTok,
                         onConnectWebSocket = viewModel::connectWebSocket,
                         onDisconnectWebSocket = viewModel::disconnectWebSocket,
+                        onSendSelfTest = viewModel::sendBridgeSelfTest,
                         onDismiss = { showBridgeSheet = false }
                     )
                 }

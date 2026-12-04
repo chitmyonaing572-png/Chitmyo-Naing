@@ -72,8 +72,10 @@ fun TikTokBridgeSheet(
     connectionState: BridgeConnectionState,
     localIpAddress: String,
     logs: List<String>,
+    onConnectDirectTikTok: (String) -> Unit,
     onConnectWebSocket: (String, String) -> Unit,
     onDisconnectWebSocket: () -> Unit,
+    onSendSelfTest: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -106,8 +108,8 @@ fun TikTokBridgeSheet(
             val statusText = when (connectionState) {
                 is BridgeConnectionState.Connected -> "🟢 Connected: ${connectionState.label}"
                 is BridgeConnectionState.Connecting -> "🟡 Connecting to ${connectionState.target}..."
-                is BridgeConnectionState.Error -> "🔴 Error: ${connectionState.reason}"
-                BridgeConnectionState.Disconnected -> "⚪ WebSocket Disconnected"
+                is BridgeConnectionState.Error -> "🔴 ${connectionState.reason}"
+                BridgeConnectionState.Disconnected -> "⚪ မချိတ်ဆက်ရသေးပါ (Disconnected)"
             }
             Box(
                 modifier = Modifier
@@ -119,26 +121,24 @@ fun TikTokBridgeSheet(
                 Text(text = statusText, color = WarmCream, fontSize = 12.sp)
             }
 
-            // Section 1: WebSocket Bridge
+            // Section 1: 1-Tap Direct @Username Connect (No PC needed)
             Text(
-                text = "၁) WebSocket Bridge (TikTok-Live-Connector / EulerStream)",
-                color = MilkTeaAmber,
+                text = "၁) @Username ဖြင့် တိုက်ရိုက်ချိတ်ရန် (PC မလိုပါ)",
+                color = GoldenVip,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "TikTok Live လွှင့်နေတဲ့ @Username (သို့) Live Link ထည့်ပြီး တိုက်ရိုက်ချိတ်ဆက်နိုင်ပါသည်:",
+                color = MutedSepia,
+                fontSize = 11.sp
             )
 
             OutlinedTextField(
                 value = handle,
                 onValueChange = { handle = it },
-                label = { Text("TikTok @Username") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = wsUrl,
-                onValueChange = { wsUrl = it },
-                label = { Text("WebSocket URL (ws:// or wss://)") },
+                label = { Text("TikTok @Username သို့ Live Link") },
+                placeholder = { Text("@username") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -148,37 +148,68 @@ fun TikTokBridgeSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { onConnectWebSocket(wsUrl, handle) },
-                    colors = ButtonDefaults.buttonColors(containerColor = MilkTeaAmber, contentColor = EspressoDark),
-                    modifier = Modifier.weight(1f)
+                    onClick = { onConnectDirectTikTok(handle) },
+                    enabled = handle.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White),
+                    modifier = Modifier.weight(1.35f)
                 ) {
                     Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Connect WS")
+                    Text("Live တိုက်ရိုက်ချိတ်မည်", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = onDisconnectWebSocket,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.85f)
                 ) {
-                    Icon(Icons.Filled.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Disconnect")
+                    Icon(Icons.Filled.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("ဖြုတ်မည်", fontSize = 12.sp)
                 }
             }
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
-            // Section 2: Built-in Local Phone Webhook Server
+            // Section 2: WebSocket Bridge (TikFinity / EulerStream / PC Bot)
             Text(
-                text = "၂) ဖုန်းတွင်း Local Webhook Server (Port ${settings.localServerPort})",
+                text = "၂) WebSocket Relay (TikFinity / PC Bot ရှိပါက)",
+                color = MilkTeaAmber,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            OutlinedTextField(
+                value = wsUrl,
+                onValueChange = { wsUrl = it },
+                label = { Text("WebSocket URL (ws:// or wss://)") },
+                placeholder = { Text("wss://...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Button(
+                onClick = { onConnectWebSocket(wsUrl, handle) },
+                enabled = wsUrl.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = MilkTeaAmber, contentColor = EspressoDark),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("WebSocket ဖြင့် ချိတ်မည် (Connect WS)")
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+            // Section 3: Built-in Local Phone Webhook Server
+            Text(
+                text = "၃) ဖုန်းတွင်း Local Webhook Server (Port ${settings.localServerPort})",
                 color = MilkTeaAmber,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Termux သို့မဟုတ် PC TikTok-Live-Connector မှ Comment/Gift JSON များကို ဤလိပ်စာသို့ POST ပို့နိုင်ပါသည်:",
+                text = "Termux သို့မဟုတ် PC TikTok-Live-Connector မှ JSON များကို ဤလိပ်စာသို့ POST ပို့နိုင်ပါသည်:",
                 color = MutedSepia,
-                fontSize = 12.sp
+                fontSize = 11.sp
             )
 
             Row(
@@ -201,6 +232,18 @@ fun TikTokBridgeSheet(
                     onClick = { clipboard.setText(AnnotatedString(webhookUrl)) }
                 ) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Webhook URL", tint = WarmCream)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onSendSelfTest,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Local Server စမ်းသပ်ပို့မည် (Test)", color = GoldenVip, fontSize = 12.sp)
                 }
             }
 
@@ -263,6 +306,8 @@ fun ShopSettingsSheet(
         tiktokHandle: String,
         likeGoal: Int,
         seatDurationSec: Int,
+        sfxEnabled: Boolean,
+        bgmEnabled: Boolean,
         ttsEnabled: Boolean,
         localServerEnabled: Boolean
     ) -> Unit,
@@ -274,6 +319,8 @@ fun ShopSettingsSheet(
     var handle by remember(settings.tiktokHandle) { mutableStateOf(settings.tiktokHandle) }
     var likeGoalText by remember(settings.likeGoalTarget) { mutableStateOf(settings.likeGoalTarget.toString()) }
     var seatDurationText by remember(settings.seatDurationSec) { mutableStateOf(settings.seatDurationSec.toString()) }
+    var sfxEnabled by remember(settings.sfxEnabled) { mutableStateOf(settings.sfxEnabled) }
+    var bgmEnabled by remember(settings.bgmEnabled) { mutableStateOf(settings.bgmEnabled) }
     var ttsEnabled by remember(settings.ttsEnabled) { mutableStateOf(settings.ttsEnabled) }
     var localServerEnabled by remember(settings.localServerEnabled) { mutableStateOf(settings.localServerEnabled) }
 
@@ -344,6 +391,30 @@ fun ShopSettingsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text("ဂိမ်းအသံ (Sound Effects)", color = WarmCream, fontSize = 14.sp)
+                    Text("Order ခေါင်းလောင်းသံ၊ ဗန်းချသံ၊ VIP တီးလုံးသံ", color = MutedSepia, fontSize = 11.sp)
+                }
+                Switch(checked = sfxEnabled, onCheckedChange = { sfxEnabled = it })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("နောက်ခံတေးဂီတ (Tea Shop Music)", color = WarmCream, fontSize = 14.sp)
+                    Text("လက်ဖက်ရည်ဆိုင် နောက်ခံသံစဉ် ဖွင့်မည်", color = MutedSepia, fontSize = 11.sp)
+                }
+                Switch(checked = bgmEnabled, onCheckedChange = { bgmEnabled = it })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("အသံဖြင့် ကြေညာမည် (TTS Voice)", color = WarmCream, fontSize = 14.sp)
                     Text("Order ဝင်လာတိုင်း အသံထွက်ဖတ်ပေးမည်", color = MutedSepia, fontSize = 11.sp)
                 }
@@ -385,6 +456,8 @@ fun ShopSettingsSheet(
                             handle,
                             likeGoalText.toIntOrNull() ?: 2000,
                             seatDurationText.toIntOrNull() ?: 90,
+                            sfxEnabled,
+                            bgmEnabled,
                             ttsEnabled,
                             localServerEnabled
                         )

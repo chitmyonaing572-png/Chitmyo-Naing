@@ -35,11 +35,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
@@ -94,6 +95,7 @@ fun TeaShopStageScreen(
     uiState: TeaShopUiState,
     onToggleBroadcastMode: () -> Unit,
     onToggleAutoCrowd: () -> Unit,
+    onToggleSoundQuick: () -> Unit,
     onSubmitManualOrder: (String, DishType?) -> Unit,
     onQuickFollow: () -> Unit,
     onQuickGift: () -> Unit,
@@ -161,12 +163,15 @@ fun TeaShopStageScreen(
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
+                val audioActive = uiState.settings.sfxEnabled || uiState.settings.bgmEnabled
                 TopHeaderBar(
                     shopName = uiState.settings.shopName,
                     seatedCount = seatedCount,
                     servedCount = uiState.sessionOrdersServed,
                     connectionState = uiState.connectionState,
                     broadcastMode = uiState.broadcastMode,
+                    audioActive = audioActive,
+                    onToggleSoundQuick = onToggleSoundQuick,
                     onToggleBroadcastMode = onToggleBroadcastMode,
                     onOpenAiSheet = onOpenAiSheet,
                     onOpenBridgeSheet = onOpenBridgeSheet,
@@ -271,6 +276,8 @@ private fun TopHeaderBar(
     servedCount: Int,
     connectionState: BridgeConnectionState,
     broadcastMode: Boolean,
+    audioActive: Boolean,
+    onToggleSoundQuick: () -> Unit,
     onToggleBroadcastMode: () -> Unit,
     onOpenAiSheet: () -> Unit,
     onOpenBridgeSheet: () -> Unit,
@@ -343,10 +350,27 @@ private fun TopHeaderBar(
         ) {
             if (!broadcastMode) {
                 IconButton(
+                    onClick = onToggleSoundQuick,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceGlassDark)
+                        .testTag("sound_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (audioActive) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDescription = if (audioActive) "Mute Game Audio" else "Enable Game Audio",
+                        tint = if (audioActive) GoldenVip else Color(0xFFFF8A80),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                IconButton(
                     onClick = onOpenAiSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("ai_host_button")
@@ -355,7 +379,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = "AI Tea Shop Co-Host",
                         tint = GoldenVip,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
@@ -363,7 +387,7 @@ private fun TopHeaderBar(
                     onClick = onOpenBridgeSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("bridge_button")
@@ -372,7 +396,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.LiveTv,
                         contentDescription = "TikTok Live Bridge",
                         tint = if (connectionState is BridgeConnectionState.Connected) Color(0xFF69F0AE) else WarmCream,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
@@ -380,7 +404,7 @@ private fun TopHeaderBar(
                     onClick = onOpenSettingsSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("settings_button")
@@ -389,7 +413,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.Settings,
                         contentDescription = "Shop Settings",
                         tint = WarmCream,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }

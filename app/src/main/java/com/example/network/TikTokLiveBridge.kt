@@ -8,6 +8,7 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -16,8 +17,13 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -29,6 +35,8 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 @JsonClass(generateAdapter = true)
@@ -59,8 +67,9 @@ data class IncomingLiveEvent(
 
 /**
  * Connects the Tea Shop stage to real TikTok Live streams via:
- * 1) Outbound WebSocket client (compatible with TikTok-Live-Connector / EulerStream / custom Node/Python relays)
- * 2) Built-in local HTTP Webhook Server on port 8765 so external TikTok Live readers on PC/Termux can POST JSON events directly to this device.
+ * 1) Direct TikTok @username Live Room connector (room lookup + webcast im/fetch protobuf + room/info stats)
+ * 2) Outbound WebSocket client (TikTok-Live-Connector / TikFinity / EulerStream / custom Node/Python relays)
+ * 3) Built-in local HTTP Webhook Server on port 8765 so Termux/PC scripts can POST JSON events directly.
  */
 class TikTokLiveBridge(
     private val scope: CoroutineScope
@@ -70,12 +79,42 @@ class TikTokLiveBridge(
         .build()
     private val payloadAdapter = moshi.adapter(BridgePayloadDto::class.java)
 
+    private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
+    private val memoryCookieJar = object : CookieJar {
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val hostKey = url.host.substringAfter("www.").substringAfter("webcast.")
+            val list = cookieStore.getOrPut(hostKey) { mutableListOf() }
+            synchronized(list) {
+                for (cookie in cookies) {
+                    list.removeAll { it.name == cookie.name }
+                    list.add(cookie)
+                }
+            }
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val hostKey = url.host.substringAfter("www.").substringAfter("webcast.")
+            val list = cookieStore[hostKey] ?: return emptyList()
+            return synchronized(list) { list.toList() }
+        }
+    }
+
     private val client = OkHttpClient.Builder()
+        .cookieJar(memoryCookieJar)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
+    private val httpClient = OkHttpClient.Builder()
+        .cookieJar(memoryCookieJar)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
     private var webSocket: WebSocket? = null
+    private var directLiveJob: Job? = null
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
 
@@ -88,8 +127,236 @@ class TikTokLiveBridge(
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
 
+    fun connectDirectTikTok(handleOrUrl: String) {
+        disconnectAllStreams()
+        val handle = TikTokProtobufDecoder.extractTikTokHandle(handleOrUrl)
+        if (handle.isEmpty()) {
+            _connectionState.value = BridgeConnectionState.Error("TikTok @Username ထည့်ပေးပါ")
+            appendLog("Empty TikTok username")
+            return
+        }
+
+        _connectionState.value = BridgeConnectionState.Connecting("@$handle")
+        appendLog("Looking up TikTok Live for @$handle ...")
+
+        directLiveJob = scope.launch(Dispatchers.IO) {
+            try {
+                val room = resolveLiveRoom(handle)
+                if (room == null) {
+                    _connectionState.value = BridgeConnectionState.Error(
+                        "@$handle Live ရှာမတွေ့ပါ (Live ဖွင့်ထားခြင်း ရှိ/မရှိ စစ်ပါ)"
+                    )
+                    appendLog("Could not find roomId for @$handle")
+                    return@launch
+                }
+
+                if (room.status == 4) {
+                    _connectionState.value = BridgeConnectionState.Error(
+                        "@$handle လက်ရှိ Live မလွှင့်ထားပါ (Offline)"
+                    )
+                    appendLog("@$handle is currently offline (room ${room.roomId})")
+                    return@launch
+                }
+
+                _connectionState.value = BridgeConnectionState.Connected("Live @$handle")
+                appendLog("Connected to @$handle (Room ${room.roomId})")
+
+                var cursor = ""
+                var internalExt = ""
+                var lastLikeTotal = room.likeCount
+                var lastStatsCheckMs = 0L
+                var emptyImCount = 0
+                var blockedWarningLogged = false
+
+                while (isActive) {
+                    // 1. Poll Webcast IM Protobuf comments/gifts/follows/likes
+                    val batch = fetchImMessages(room.roomId, cursor, internalExt)
+                    var stepDelay = 1600L
+
+                    if (batch != null) {
+                        if (batch.cursor.isNotEmpty()) cursor = batch.cursor
+                        if (batch.internalExt.isNotEmpty()) internalExt = batch.internalExt
+                        stepDelay = batch.fetchIntervalMs
+
+                        if (batch.events.isNotEmpty()) {
+                            emptyImCount = 0
+                            batch.events.forEach { ev ->
+                                _events.tryEmit(ev)
+                                appendLog("${ev.type.name}: ${ev.viewerName} ${ev.comment.ifEmpty { ev.giftName }}")
+                            }
+                        } else {
+                            emptyImCount++
+                        }
+                    } else {
+                        emptyImCount++
+                        stepDelay = 2500L
+                    }
+
+                    // 2. Periodically poll Room Info for real-time Likes & Online status
+                    val now = System.currentTimeMillis()
+                    if (now - lastStatsCheckMs >= 4500L) {
+                        lastStatsCheckMs = now
+                        val info = fetchRoomStats(room.roomId)
+                        if (info != null) {
+                            if (info.status == 4) {
+                                appendLog("@$handle Live stream ended")
+                                _connectionState.value = BridgeConnectionState.Disconnected
+                                break
+                            }
+                            if (info.likeCount > lastLikeTotal && lastLikeTotal >= 0) {
+                                val delta = (info.likeCount - lastLikeTotal).coerceIn(1, 50)
+                                _events.tryEmit(
+                                    IncomingLiveEvent(
+                                        type = LiveEventType.LIKE,
+                                        viewerName = "@$handle Fans",
+                                        count = delta
+                                    )
+                                )
+                            }
+                            lastLikeTotal = info.likeCount
+                        }
+                        if (emptyImCount >= 5 && !blockedWarningLogged) {
+                            blockedWarningLogged = true
+                            appendLog("Room live & Likes syncing! If TikTok restricts chat fetch in this region, use a ws:// relay.")
+                        }
+                    }
+
+                    delay(stepDelay)
+                }
+            } catch (e: Exception) {
+                val msg = e.message ?: "TikTok connection error"
+                _connectionState.value = BridgeConnectionState.Error(msg)
+                appendLog("Direct Live error: $msg")
+            }
+        }
+    }
+
+    private data class ResolvedRoom(
+        val roomId: String,
+        val status: Int,
+        val likeCount: Int
+    )
+
+    private fun resolveLiveRoom(handle: String): ResolvedRoom? {
+        val ua = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+        // Prime cookies & inspect HTML /roomId
+        val pageReq = Request.Builder()
+            .url("https://www.tiktok.com/@$handle/live")
+            .header("User-Agent", ua)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .build()
+
+        var roomIdFromHtml: String? = null
+        var statusFromHtml = 2
+        try {
+            httpClient.newCall(pageReq).execute().use { resp ->
+                val html = resp.body?.string().orEmpty()
+                roomIdFromHtml = Regex(""""roomId"\s*:\s*"(\d+)"""").find(html)?.groupValues?.get(1)
+                    ?: Regex("""room_id=(\d+)""").find(html)?.groupValues?.get(1)
+                val statusMatch = Regex(""""liveRoomStatus"\s*:\s*(\d+)""").find(html)
+                    ?: Regex(""""status"\s*:\s*(\d+)[^}]*"roomId"""").find(html)
+                if (statusMatch != null) {
+                    statusFromHtml = statusMatch.groupValues[1].toIntOrNull() ?: 2
+                }
+            }
+        } catch (e: Exception) {
+            appendLog("Page check: ${e.message}")
+        }
+
+        // Also query TikTok's JSON room API
+        val apiUrl = "https://www.tiktok.com/api-live/user/room/?aid=1988&uniqueId=${
+            URLEncoder.encode(handle, "UTF-8")
+        }&sourceType=54"
+        val apiReq = Request.Builder()
+            .url(apiUrl)
+            .header("User-Agent", ua)
+            .header("Referer", "https://www.tiktok.com/@$handle/live")
+            .build()
+
+        try {
+            httpClient.newCall(apiReq).execute().use { resp ->
+                val json = resp.body?.string().orEmpty()
+                val apiRoomId = Regex(""""roomId"\s*:\s*"(\d+)"""").find(json)?.groupValues?.get(1)
+                    ?: Regex(""""id"\s*:\s*"(\d{10,})"""").find(json)?.groupValues?.get(1)
+                val apiStatus = Regex(""""status"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toIntOrNull()
+                val likeCount = Regex(""""likeCount"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+                val chosenRoom = apiRoomId ?: roomIdFromHtml
+                if (!chosenRoom.isNullOrEmpty()) {
+                    return ResolvedRoom(
+                        roomId = chosenRoom,
+                        status = apiStatus ?: statusFromHtml,
+                        likeCount = likeCount
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            appendLog("Room API check: ${e.message}")
+        }
+
+        return if (!roomIdFromHtml.isNullOrEmpty()) {
+            ResolvedRoom(roomId = roomIdFromHtml!!, status = statusFromHtml, likeCount = 0)
+        } else {
+            null
+        }
+    }
+
+    private fun fetchImMessages(
+        roomId: String,
+        cursor: String,
+        internalExt: String
+    ): TikTokProtobufDecoder.DecodedFetchBatch? {
+        val url = buildString {
+            append("https://webcast.tiktok.com/webcast/im/fetch/")
+            append("?aid=1988&app_name=tiktok_web&device_platform=web_pc")
+            append("&room_id=").append(URLEncoder.encode(roomId, "UTF-8"))
+            append("&cursor=").append(URLEncoder.encode(cursor, "UTF-8"))
+            append("&internal_ext=").append(URLEncoder.encode(internalExt, "UTF-8"))
+            append("&resp_content_type=protobuf")
+        }
+        val req = Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            )
+            .header("Referer", "https://www.tiktok.com/")
+            .build()
+
+        return try {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val bytes = resp.body?.bytes() ?: return null
+                if (bytes.isEmpty()) return null
+                TikTokProtobufDecoder.decodeWebcastResponse(bytes)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchRoomStats(roomId: String): ResolvedRoom? {
+        val url = "https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id=$roomId"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            .build()
+        return try {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val json = resp.body?.string().orEmpty()
+                val status = Regex(""""status"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 2
+                val likes = Regex(""""like_count"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                ResolvedRoom(roomId = roomId, status = status, likeCount = likes)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun connectWebSocket(url: String, tiktokHandle: String) {
-        disconnectWebSocket()
+        disconnectAllStreams()
         val trimmed = url.trim()
         if (!trimmed.startsWith("ws://") && !trimmed.startsWith("wss://")) {
             _connectionState.value = BridgeConnectionState.Error("URL must start with ws:// or wss://")
@@ -104,7 +371,7 @@ class TikTokLiveBridge(
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 _connectionState.value = BridgeConnectionState.Connected("WS Connected")
                 appendLog("WebSocket connected!")
-                val cleanHandle = tiktokHandle.trim().removePrefix("@")
+                val cleanHandle = TikTokProtobufDecoder.extractTikTokHandle(tiktokHandle)
                 if (cleanHandle.isNotEmpty()) {
                     val handshake = payloadAdapter.toJson(
                         BridgePayloadDto(type = "subscribe", uniqueId = cleanHandle)
@@ -132,10 +399,35 @@ class TikTokLiveBridge(
     }
 
     fun disconnectWebSocket() {
+        disconnectAllStreams()
+        _connectionState.value = BridgeConnectionState.Disconnected
+    }
+
+    private fun disconnectAllStreams() {
+        directLiveJob?.cancel()
+        directLiveJob = null
         webSocket?.close(1000, "Host disconnected")
         webSocket = null
-        if (_connectionState.value !is BridgeConnectionState.Disconnected) {
-            _connectionState.value = BridgeConnectionState.Disconnected
+    }
+
+    fun sendSelfTestWebhook(port: Int) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val json = """{"type":"comment","nickname":"Test Fan","comment":"လက်ဖက်ရည်"}"""
+                val req = Request.Builder()
+                    .url("http://127.0.0.1:$port/event")
+                    .post(json.toRequestBody("application/json".toMediaType()))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        appendLog("Local Webhook test OK (port $port)")
+                    } else {
+                        appendLog("Webhook test HTTP ${resp.code}")
+                    }
+                }
+            } catch (e: Exception) {
+                appendLog("Webhook test failed: ${e.message}")
+            }
         }
     }
 
@@ -320,7 +612,7 @@ class TikTokLiveBridge(
     }
 
     fun shutdown() {
-        disconnectWebSocket()
+        disconnectAllStreams()
         stopLocalWebhookServer()
     }
 }

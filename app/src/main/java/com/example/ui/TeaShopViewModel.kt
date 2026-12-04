@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import androidx.compose.ui.graphics.Color
@@ -8,7 +9,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiHostUiState
 import com.example.ai.TeaShopAiAssistant
+import com.example.audio.TeaShopSoundEngine
 import com.example.data.TeaShopPreferences
+import com.example.model.BridgeConnectionState
 import com.example.model.DishType
 import com.example.model.FloatingReaction
 import com.example.model.LiveEventType
@@ -41,6 +44,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
 
     private val preferences = TeaShopPreferences(application)
     private val bridge = TikTokLiveBridge(viewModelScope)
+    private val soundEngine = TeaShopSoundEngine(viewModelScope)
     private val aiAssistant = TeaShopAiAssistant()
 
     private val _uiState = MutableStateFlow(
@@ -59,6 +63,8 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     private var autoCrowdJob: Job? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsSupportsBurmese = false
+    private var wasConnected = false
 
     private val avatarPalette = listOf(
         Color(0xFFE57373),
@@ -81,10 +87,19 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     private fun initTts() {
         tts = TextToSpeech(getApplication()) { status ->
             if (status == TextToSpeech.SUCCESS) {
+                tts?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
                 val myLocale = Locale("my", "MM")
                 val res = tts?.setLanguage(myLocale)
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    ttsSupportsBurmese = false
                     tts?.setLanguage(Locale.US)
+                } else {
+                    ttsSupportsBurmese = true
                 }
                 ttsReady = true
             }
@@ -100,6 +115,13 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             ) { settings, connState, logs ->
                 Triple(settings, connState, logs)
             }.collect { (settings, connState, logs) ->
+                soundEngine.updateAudioConfig(settings.sfxEnabled, settings.bgmEnabled)
+                val isNowConnected = connState is BridgeConnectionState.Connected
+                if (isNowConnected && !wasConnected) {
+                    soundEngine.playConnectSuccess()
+                }
+                wasConnected = isNowConnected
+
                 if (settings.localServerEnabled) {
                     bridge.startLocalWebhookServer(settings.localServerPort)
                 } else {
@@ -224,6 +246,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                             )
                         )
                     }
+                    soundEngine.playWaiterServe()
                     preferences.incrementAllTimeOrders()
                     delay(450L)
                 }
@@ -235,6 +258,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         val cleanName = event.viewerName.trim().ifEmpty { "Guest" }.take(18)
         when (event.type) {
             LiveEventType.LIKE -> {
+                soundEngine.playLikePop()
                 _uiState.update { state ->
                     val newReactions = (0 until minOf(event.count, 5)).map {
                         FloatingReaction(
@@ -253,6 +277,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             }
 
             LiveEventType.FOLLOW -> {
+                soundEngine.playFollowChime()
                 seatOrUpdateCustomer(
                     viewerName = cleanName,
                     dish = DishType.TEA,
@@ -264,6 +289,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             }
 
             LiveEventType.GIFT -> {
+                soundEngine.playVipFanfare()
                 val dish = if (event.giftName.isNotEmpty()) DishType.VIP_CAKE else DishType.VIP_CAKE
                 seatOrUpdateCustomer(
                     viewerName = cleanName,
@@ -277,6 +303,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             }
 
             LiveEventType.COMMENT -> {
+                soundEngine.playOrderBell()
                 val matchedDish = DishType.matchFromComment(event.comment)
                 seatOrUpdateCustomer(
                     viewerName = cleanName,
@@ -425,12 +452,20 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         }
 
         if (_uiState.value.settings.ttsEnabled && ttsReady) {
-            val announcement = if (isVip) {
-                "$viewerName VIP $actionText"
+            val announcement = if (ttsSupportsBurmese) {
+                if (isVip) {
+                    "$viewerName VIP စားပွဲ ကြိုဆိုပါတယ်"
+                } else {
+                    "$viewerName ${dish.burmeseName} မှာပါတယ်"
+                }
             } else {
-                "$viewerName ordered ${dish.englishName}"
+                if (isVip) {
+                    "VIP welcome $viewerName"
+                } else {
+                    "$viewerName ordered ${dish.englishName}"
+                }
             }
-            tts?.speak(announcement, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString())
+            tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
         }
     }
 
@@ -567,6 +602,16 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun connectDirectTikTok(handleOrUrl: String) {
+        val trimmed = handleOrUrl.trim()
+        viewModelScope.launch {
+            preferences.updateSettings {
+                it.copy(tiktokHandle = trimmed)
+            }
+        }
+        bridge.connectDirectTikTok(trimmed)
+    }
+
     fun connectWebSocket(url: String, handle: String) {
         viewModelScope.launch {
             preferences.updateSettings {
@@ -580,11 +625,36 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         bridge.disconnectWebSocket()
     }
 
+    fun sendBridgeSelfTest() {
+        bridge.sendSelfTestWebhook(_uiState.value.settings.localServerPort)
+    }
+
+    fun toggleSoundQuick() {
+        val current = _uiState.value.settings
+        val anyAudioOn = current.sfxEnabled || current.bgmEnabled
+        val next = !anyAudioOn
+        if (next) {
+            soundEngine.updateAudioConfig(sfx = true, bgm = true)
+            soundEngine.playOrderBell()
+        }
+        viewModelScope.launch {
+            preferences.updateSettings {
+                it.copy(sfxEnabled = next, bgmEnabled = next)
+            }
+        }
+    }
+
+    fun setAppForeground(foreground: Boolean) {
+        soundEngine.setAppForeground(foreground)
+    }
+
     fun saveSettings(
         shopName: String,
         tiktokHandle: String,
         likeGoalTarget: Int,
         seatDurationSec: Int,
+        sfxEnabled: Boolean,
+        bgmEnabled: Boolean,
         ttsEnabled: Boolean,
         localServerEnabled: Boolean
     ) {
@@ -592,9 +662,11 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             preferences.updateSettings { current ->
                 current.copy(
                     shopName = shopName.trim().ifEmpty { "M&T လက်ဖက်ရည်ဆိုင်" },
-                    tiktokHandle = tiktokHandle.trim().ifEmpty { "@mt_teashop" },
+                    tiktokHandle = tiktokHandle.trim(),
                     likeGoalTarget = likeGoalTarget.coerceIn(100, 100000),
                     seatDurationSec = seatDurationSec.coerceIn(20, 600),
+                    sfxEnabled = sfxEnabled,
+                    bgmEnabled = bgmEnabled,
                     ttsEnabled = ttsEnabled,
                     localServerEnabled = localServerEnabled
                 )
@@ -660,6 +732,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         super.onCleared()
         autoCrowdJob?.cancel()
         waiterJob?.cancel()
+        soundEngine.release()
         bridge.shutdown()
         tts?.stop()
         tts?.shutdown()
