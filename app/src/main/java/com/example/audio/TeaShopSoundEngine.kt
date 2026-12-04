@@ -159,9 +159,16 @@ class TeaShopSoundEngine(
         bgmOnlyWhenLive: Boolean,
         useBuiltInCopyrightFreeBgm: Boolean,
         liveActive: Boolean,
-        tracks: List<Mp3Track>
+        builtInTracks: List<Mp3Track>,
+        customTracks: List<Mp3Track>
     ) {
-        val enabledTracks = if (useBuiltInCopyrightFreeBgm) emptyList() else tracks.take(5).filter { it.enabled }
+        val enabledBuiltIn = builtInTracks.filter { it.enabled }
+        val enabledCustom = if (useBuiltInCopyrightFreeBgm) {
+            emptyList()
+        } else {
+            customTracks.take(5).filter { it.enabled }
+        }
+        val enabledTracks = (enabledCustom + enabledBuiltIn).distinctBy { it.uri }
         val playlistChanged = enabledTracks.map { it.uri } != activePlaylist.map { it.uri }
         val currentPlayingUri = _currentMp3Uri.value
 
@@ -194,14 +201,24 @@ class TeaShopSoundEngine(
     }
 
     @Synchronized
-    fun playTrackByUri(uri: String) {
+    fun playTrackByUri(uri: String, title: String? = null) {
         val idx = activePlaylist.indexOfFirst { it.uri == uri }
-        if (idx < 0) return
-        currentTrackIndex = idx
-        manualPreviewActive = true
-        bgmEnabled = true
-        stopMp3Player()
-        syncBgmState()
+        if (idx >= 0) {
+            currentTrackIndex = idx
+            manualPreviewActive = true
+            bgmEnabled = true
+            stopMp3Player()
+            syncBgmState()
+        } else {
+            // Allow previewing even if track was just enabled asynchronously
+            val previewTrack = Mp3Track(uri = uri, title = title ?: "Music", enabled = true)
+            activePlaylist = (listOf(previewTrack) + activePlaylist).distinctBy { it.uri }
+            currentTrackIndex = 0
+            manualPreviewActive = true
+            bgmEnabled = true
+            stopMp3Player()
+            syncBgmState()
+        }
     }
 
     @Synchronized
@@ -352,7 +369,7 @@ class TeaShopSoundEngine(
                     startMp3Track(currentTrackIndex)
                 }
             }
-        } else {
+        } else if (useCopyrightFreeBuiltIn) {
             stopMp3Player()
             _currentMp3Uri.value = null
             _currentMp3Title.value = null
@@ -361,6 +378,11 @@ class TeaShopSoundEngine(
             } else {
                 applyCurrentBgmVolume()
             }
+        } else {
+            stopMp3Player()
+            stopSynthBgm()
+            _currentMp3Uri.value = null
+            _currentMp3Title.value = null
         }
     }
 

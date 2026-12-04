@@ -48,6 +48,18 @@ class TeaShopPreferences(private val context: Context) {
         val LOCAL_SERVER_ENABLED = booleanPreferencesKey("local_server_enabled")
         val ALL_TIME_ORDERS = intPreferencesKey("all_time_orders")
         val MP3_PLAYLIST_JSON = stringPreferencesKey("mp3_playlist_json")
+        val BUILT_IN_TRACKS_MASK = stringPreferencesKey("built_in_tracks_mask")
+    }
+
+    private fun decodeBuiltInStates(mask: String?): List<Boolean> {
+        if (mask.isNullOrBlank() || mask.length < 5) return List(5) { true }
+        return (0 until 5).map { idx -> mask[idx] == '1' }
+    }
+
+    private fun encodeBuiltInStates(states: List<Boolean>): String {
+        return (0 until 5).joinToString("") { idx ->
+            if (states.getOrElse(idx) { true }) "1" else "0"
+        }
     }
 
     private fun decodePlaylist(raw: String?): List<Mp3Track> {
@@ -80,6 +92,7 @@ class TeaShopPreferences(private val context: Context) {
             bgmEnabled = prefs[Keys.BGM_ENABLED] ?: true,
             bgmOnlyWhenLive = prefs[Keys.BGM_ONLY_WHEN_LIVE] ?: true,
             useBuiltInCopyrightFreeBgm = prefs[Keys.COPYRIGHT_FREE_BGM] ?: false,
+            builtInTrackStates = decodeBuiltInStates(prefs[Keys.BUILT_IN_TRACKS_MASK]),
             ttsEnabled = prefs[Keys.TTS_ENABLED] ?: true,
             localServerEnabled = prefs[Keys.LOCAL_SERVER_ENABLED] ?: true,
             allTimeOrdersServed = prefs[Keys.ALL_TIME_ORDERS] ?: 0,
@@ -104,6 +117,7 @@ class TeaShopPreferences(private val context: Context) {
             prefs[Keys.BGM_ENABLED] = updated.bgmEnabled
             prefs[Keys.BGM_ONLY_WHEN_LIVE] = updated.bgmOnlyWhenLive
             prefs[Keys.COPYRIGHT_FREE_BGM] = updated.useBuiltInCopyrightFreeBgm
+            prefs[Keys.BUILT_IN_TRACKS_MASK] = encodeBuiltInStates(updated.builtInTrackStates)
             prefs[Keys.TTS_ENABLED] = updated.ttsEnabled
             prefs[Keys.LOCAL_SERVER_ENABLED] = updated.localServerEnabled
             prefs[Keys.ALL_TIME_ORDERS] = updated.allTimeOrdersServed

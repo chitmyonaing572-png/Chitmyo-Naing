@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BridgeConnectionState
 import com.example.model.DishType
+import com.example.model.Mp3Track
 import com.example.model.ShopSettings
 import com.example.ui.theme.EspressoDark
 import com.example.ui.theme.GoldenVip
@@ -818,6 +819,7 @@ fun AiCoHostSheet(
 @Composable
 fun BackgroundMusicSheet(
     settings: ShopSettings,
+    builtInCafeTracks: List<Mp3Track>,
     isLiveSessionActive: Boolean,
     currentMp3Uri: String?,
     currentMp3Title: String?,
@@ -825,6 +827,8 @@ fun BackgroundMusicSheet(
     onAddMp3Tracks: (List<Uri>) -> Unit,
     onToggleTrackEnabled: (Int, Boolean) -> Unit,
     onPlayMp3Track: (Int) -> Unit,
+    onToggleBuiltInTrackEnabled: (Int, Boolean) -> Unit,
+    onPlayBuiltInTrack: (Int) -> Unit,
     onStopPreview: () -> Unit,
     onSetBgmOnlyWhenLive: (Boolean) -> Unit,
     onSetUseBuiltInCopyrightFreeBgm: (Boolean) -> Unit,
@@ -898,7 +902,7 @@ fun BackgroundMusicSheet(
                 )
             }
 
-            // TT Live Copyright-Free Original BGM Mode Switch
+            // TT Live Copyright-Free Only Switch
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -915,16 +919,16 @@ fun BackgroundMusicSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "🛡️ Copyright-Free Original BGM (Copyright ကင်း)",
+                        text = "🛡️ Copyright-Free Only (ကိုယ်ပိုင် MP3 ခဏပိတ်)",
                         color = if (settings.useBuiltInCopyrightFreeBgm) Color(0xFFB9F6CA) else GoldenVip,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (settings.useBuiltInCopyrightFreeBgm) {
-                            "🟢 App တွင်း မူပိုင်ခွင့်ကင်း တေးသွားအစစ် ဖွင့်ထားသည် (TT Mute/Ban စိတ်ချရ)"
+                            "🟢 အောက်က ကော်ဖီဆိုင် Copyright-Free သီချင်း ၅ ပုဒ်သာ ဖွင့်ထားပါသည်"
                         } else {
-                            "⚠️ စီးပွားဖြစ် MP3 များက TikTok Copyright ထိနိုင်၍ No-Copyright သီချင်းသာသုံးပါ (သို့) ဤခလုတ်ဖွင့်ပါ"
+                            "ဖွင့်ထားသော ကော်ဖီဆိုင်သီချင်း + ကိုယ်ပိုင် MP3 များကို အလှည့်ကျ ဖွင့်ပါမည်"
                         },
                         color = if (settings.useBuiltInCopyrightFreeBgm) Color(0xFFA5D6A7) else MutedSepia,
                         fontSize = 11.sp
@@ -962,6 +966,88 @@ fun BackgroundMusicSheet(
                 }
             }
 
+            // Built-in 5 Copyright-Free Coffee/Tea Shop Songs
+            Text(
+                text = "☕ ကော်ဖီဆိုင် Copyright-Free သီချင်း (၅ ပုဒ်)",
+                color = GoldenVip,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                builtInCafeTracks.forEachIndexed { idx, track ->
+                    val isPlaying = track.uri == currentMp3Uri
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(EspressoDark)
+                            .border(
+                                width = if (isPlaying) 1.3.dp else 0.8.dp,
+                                color = when {
+                                    isPlaying -> Color(0xFF69F0AE)
+                                    track.enabled -> Color(0xFF4CAF50).copy(alpha = 0.45f)
+                                    else -> Color.White.copy(alpha = 0.12f)
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onPlayBuiltInTrack(idx) }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        IconButton(
+                            onClick = { onPlayBuiltInTrack(idx) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = "Preview ${track.title}",
+                                tint = if (isPlaying) Color(0xFF69F0AE) else GoldenVip,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${idx + 1}. ${track.title}",
+                                color = if (track.enabled) WarmCream else MutedSepia,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when {
+                                    isPlaying -> "🎶 ဖွင့်နေသည် (Copyright-Free)"
+                                    track.enabled -> "🛡️ Copyright-Free • ON"
+                                    else -> "⚪ ပိတ်ထားသည် (OFF)"
+                                },
+                                color = when {
+                                    isPlaying -> Color(0xFF69F0AE)
+                                    track.enabled -> Color(0xFFA5D6A7)
+                                    else -> MutedSepia
+                                },
+                                fontSize = 10.5.sp
+                            )
+                        }
+
+                        Switch(
+                            checked = track.enabled,
+                            onCheckedChange = { checked -> onToggleBuiltInTrackEnabled(idx, checked) }
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+            Text(
+                text = "🎵 ကိုယ်ပိုင် MP3 သီချင်း ထပ်ထည့်ရန် (${settings.mp3Playlist.size}/5)",
+                color = MilkTeaAmber,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
             Button(
                 onClick = { pickerLauncher.launch(arrayOf("audio/*")) },
                 enabled = settings.mp3Playlist.size < 5,
@@ -972,9 +1058,9 @@ fun BackgroundMusicSheet(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = if (settings.mp3Playlist.size >= 5) {
-                        "သီချင်း ၅ ပုဒ် ပြည့်ပါပြီ (${settings.mp3Playlist.size}/5)"
+                        "ကိုယ်ပိုင် MP3 ၅ ပုဒ် ပြည့်ပါပြီ (${settings.mp3Playlist.size}/5)"
                     } else {
-                        "ဖုန်းထဲမှ MP3 သီချင်း ရွေးထည့်မည် (${settings.mp3Playlist.size}/5)"
+                        "ဖုန်းထဲမှ ကိုယ်ပိုင် MP3 ရွေးထည့်မည် (${settings.mp3Playlist.size}/5)"
                     },
                     fontWeight = FontWeight.Bold
                 )
@@ -989,9 +1075,9 @@ fun BackgroundMusicSheet(
                         .padding(12.dp)
                 ) {
                     Text(
-                        text = "သီချင်း မထည့်ရသေးပါ (သီချင်း ၅ ပုဒ်အထိ ထည့်ပြီး တစ်ပုဒ်ချင်းစီ ဖွင့်/ပိတ် ရွေးထားနိုင်ပါသည်)။",
+                        text = "ကိုယ်ပိုင် MP3 မထည့်ရသေးပါ (အပေါ်က Copyright-Free ကော်ဖီဆိုင်သီချင်း ၅ ပုဒ်ကို တိုက်ရိုက်သုံးနိုင်သလို မိမိစိတ်ကြိုက် MP3 ၅ ပုဒ်ထိလည်း ထပ်ထည့်နိုင်ပါသည်)။",
                         color = MutedSepia,
-                        fontSize = 12.sp
+                        fontSize = 11.5.sp
                     )
                 }
             } else {
@@ -1110,6 +1196,12 @@ fun BackgroundMusicSheet(
                                 try {
                                     context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
                                 } catch (_: Exception) {
+                                    try {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.tts"))
+                                        )
+                                    } catch (_: Exception) {
+                                    }
                                 }
                             }
                         },

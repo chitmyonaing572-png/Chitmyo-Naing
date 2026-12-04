@@ -218,7 +218,8 @@ fun TeaShopStageScreen(
                     currentLikes = uiState.currentLikes,
                     seatedCount = seatedCount,
                     totalViewers = maxOf(uiState.totalViewersCount, seatedCount),
-                    mp3Count = uiState.settings.mp3Playlist.count { it.enabled },
+                    mp3Count = uiState.settings.mp3Playlist.count { it.enabled } +
+                        uiState.settings.builtInTrackStates.count { it },
                     cameraEnabled = uiState.cameraEnabled,
                     connectionState = uiState.connectionState,
                     broadcastMode = uiState.broadcastMode,

@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.ai.AiHostUiState
 import com.example.ai.TeaShopAiAssistant
 import com.example.audio.TeaShopSoundEngine
@@ -51,7 +52,28 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     private val preferences = TeaShopPreferences(application)
     private val bridge = TikTokLiveBridge(viewModelScope)
     private val soundEngine = TeaShopSoundEngine(application, viewModelScope)
-    private val aiAssistant = TeaShopAiAssistant()
+    private val aiAssistant = TeaShopAiAssistant(application)
+
+    private data class BuiltInTrackDef(val resId: Int, val title: String)
+
+    private val builtInTrackDefs = listOf(
+        BuiltInTrackDef(R.raw.cafe_morning_brew, "Morning Espresso Lo-Fi (မနက်ခင်း ကော်ဖီဆိုင်)"),
+        BuiltInTrackDef(R.raw.cafe_yangon_rain, "Yangon Rainy Tea Shop (ရန်ကုန် မိုးအေး လက်ဖက်ရည်)"),
+        BuiltInTrackDef(R.raw.cafe_golden_bossa, "Golden Palata Bossa (ပလာတာ & ကော်ဖီ Bossa)"),
+        BuiltInTrackDef(R.raw.cafe_evening_acoustic, "Evening Tea House Acoustic (ညနေခင်း ဂစ်တာ)"),
+        BuiltInTrackDef(R.raw.cafe_midnight_chill, "Midnight Milk Tea Chill (ညဉ့်နက် Chillout)")
+    )
+
+    fun builtInCafeTracks(states: List<Boolean> = _uiState.value.settings.builtInTrackStates): List<Mp3Track> {
+        val pkg = getApplication<Application>().packageName
+        return builtInTrackDefs.mapIndexed { idx, def ->
+            Mp3Track(
+                uri = "android.resource://$pkg/${def.resId}",
+                title = def.title,
+                enabled = states.getOrElse(idx) { true }
+            )
+        }
+    }
 
     private val _uiState = MutableStateFlow(
         TeaShopUiState(
@@ -136,9 +158,14 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
 
                 val burmeseVoice = try {
                     engine.voices?.firstOrNull {
-                        it.locale.language.equals("my", ignoreCase = true) && !it.isNetworkConnectionRequired
+                        (it.locale.language.equals("my", ignoreCase = true) ||
+                            it.locale.displayLanguage.contains("burm", ignoreCase = true) ||
+                            it.locale.displayLanguage.contains("myan", ignoreCase = true)) &&
+                            !it.isNetworkConnectionRequired
                     } ?: engine.voices?.firstOrNull {
-                        it.locale.language.equals("my", ignoreCase = true)
+                        it.locale.language.equals("my", ignoreCase = true) ||
+                            it.locale.displayLanguage.contains("burm", ignoreCase = true) ||
+                            it.locale.displayLanguage.contains("myan", ignoreCase = true)
                     }
                 } catch (_: Exception) {
                     null
@@ -149,19 +176,26 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     ttsSupportsBurmese = true
                 } else {
                     val localesToTry = listOf(
+                        Locale.forLanguageTag("my-MM"),
                         Locale("my", "MM"),
-                        Locale("my"),
-                        Locale.forLanguageTag("my-MM")
+                        Locale("my")
                     )
                     var matched = false
                     for (loc in localesToTry) {
                         val res = engine.setLanguage(loc)
-                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                        if (res >= TextToSpeech.LANG_AVAILABLE) {
                             matched = true
                             break
                         }
                     }
                     ttsSupportsBurmese = matched
+                }
+
+                if (!ttsSupportsBurmese && preferGoogleEngine && engine.defaultEngine != "com.google.android.tts") {
+                    // Check system default TTS engine (e.g., if user installed a Myanmar TTS app as default)
+                    engine.shutdown()
+                    initTts(preferGoogleEngine = false)
+                    return@OnInitListener
                 }
 
                 ttsReady = true
@@ -273,7 +307,8 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     bgmOnlyWhenLive = settings.bgmOnlyWhenLive,
                     useBuiltInCopyrightFreeBgm = settings.useBuiltInCopyrightFreeBgm,
                     liveActive = liveActive,
-                    tracks = settings.mp3Playlist
+                    builtInTracks = builtInCafeTracks(settings.builtInTrackStates),
+                    customTracks = settings.mp3Playlist
                 )
 
                 if (settings.localServerEnabled) {
@@ -999,7 +1034,31 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                 current.copy(mp3Playlist = updated, bgmEnabled = true)
             }
         }
-        soundEngine.playTrackByUri(target.uri)
+        soundEngine.playTrackByUri(target.uri, target.title)
+    }
+
+    fun toggleBuiltInTrackEnabled(index: Int, enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.updateSettings { current ->
+                val updatedStates = (0 until 5).map { idx ->
+                    if (idx == index) enabled else current.builtInTrackStates.getOrElse(idx) { true }
+                }
+                current.copy(builtInTrackStates = updatedStates)
+            }
+        }
+    }
+
+    fun playBuiltInTrack(index: Int) {
+        val track = builtInCafeTracks().getOrNull(index) ?: return
+        viewModelScope.launch {
+            preferences.updateSettings { current ->
+                val updatedStates = (0 until 5).map { idx ->
+                    if (idx == index) true else current.builtInTrackStates.getOrElse(idx) { true }
+                }
+                current.copy(builtInTrackStates = updatedStates, bgmEnabled = true)
+            }
+        }
+        soundEngine.playTrackByUri(track.uri, track.title)
     }
 
     fun stopMp3Preview() {
@@ -1037,7 +1096,21 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
 
     fun testBurmeseVoice() {
         soundEngine.playOrderBell()
-        speakBurmese("မင်္ဂလာပါ၊ လက်ဖက်ရည်ဆိုင်မှ ကြိုဆိုပါတယ် ခင်ဗျာ", immediateFlush = true)
+        val phrase = "မင်္ဂလာပါ၊ လက်ဖက်ရည်ဆိုင်မှ ကြိုဆိုပါတယ် ခင်ဗျာ"
+        if (ttsReady && ttsSupportsBurmese) {
+            tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+            triggerJoinWelcome("🗣️ မြန်မာအသံ စမ်းသပ်နေပါသည်")
+        } else {
+            viewModelScope.launch {
+                triggerJoinWelcome("🗣️ မြန်မာ AI အသံ စမ်းသပ်နေပါသည်...")
+                val wav = aiAssistant.synthesizeBurmeseSpeechWav(phrase)
+                if (wav != null) {
+                    soundEngine.playWavVoiceClip(wav)
+                } else {
+                    triggerJoinWelcome("⚠️ မြန်မာ TTS (my-MM) ထည့်ပါ (သို့) AI Studio APK သုံးပါ")
+                }
+            }
+        }
     }
 
     private fun resolveDisplayName(uri: Uri): String {

@@ -206,6 +206,7 @@ data class ShopSettings(
     val bgmEnabled: Boolean = true,
     val bgmOnlyWhenLive: Boolean = true,
     val useBuiltInCopyrightFreeBgm: Boolean = false,
+    val builtInTrackStates: List<Boolean> = List(5) { true },
     val ttsEnabled: Boolean = true,
     val localServerEnabled: Boolean = true,
     val localServerPort: Int = 8765,

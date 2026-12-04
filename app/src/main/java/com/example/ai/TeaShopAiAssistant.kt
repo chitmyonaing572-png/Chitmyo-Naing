@@ -1,5 +1,6 @@
 package com.example.ai
 
+import android.content.Context
 import android.util.Log
 import com.example.model.DishType
 import com.google.firebase.Firebase
@@ -53,7 +54,13 @@ data class AiOrderResult(
     val hostShoutout: String
 )
 
-class TeaShopAiAssistant {
+class TeaShopAiAssistant(
+    context: Context
+) {
+    private val appContext: Context = context.applicationContext
+
+    private val missingFirebaseMessage =
+        "Firebase Config (google-services.json) ဤ GitHub APK ထဲတွင် မပါဝင်သေးပါ။ AI Studio → Download APK မှ ဒေါင်းပါ (သို့) GitHub Secrets တွင် GOOGLE_SERVICES_JSON ထည့်ပါ။"
 
     private val sharedHostInstruction = content {
         text(
@@ -165,6 +172,10 @@ class TeaShopAiAssistant {
         likesCount: Int
     ): Flow<AiHostUiState> = flow {
         emit(AiHostUiState.Loading)
+        if (!ensureFirebaseInitialized(appContext)) {
+            emit(AiHostUiState.Error(missingFirebaseMessage))
+            return@flow
+        }
         val fullPrompt = """
             Shop: $shopName | Seated viewers: $seatedCount | Likes: $likesCount
             Request: $prompt
@@ -199,6 +210,9 @@ class TeaShopAiAssistant {
     }
 
     suspend fun interpretViewerOrder(viewerName: String, commentText: String): AiOrderResult {
+        if (!ensureFirebaseInitialized(appContext)) {
+            throw IllegalStateException(missingFirebaseMessage)
+        }
         val prompt = """
             Viewer "$viewerName" commented: "$commentText"
             Choose the best matching dishId from the menu and write a fun, natural Burmese tea-shop shoutout.
@@ -248,6 +262,7 @@ class TeaShopAiAssistant {
     suspend fun synthesizeBurmeseSpeechWav(burmeseText: String): ByteArray? {
         val clean = burmeseText.trim()
         if (clean.isEmpty()) return null
+        if (!ensureFirebaseInitialized(appContext)) return null
         synchronized(ttsWavCache) {
             ttsWavCache[clean]?.let { return it }
         }

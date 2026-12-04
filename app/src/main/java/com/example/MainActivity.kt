@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
                 if (showMusicSheet) {
                     BackgroundMusicSheet(
                         settings = uiState.settings,
+                        builtInCafeTracks = viewModel.builtInCafeTracks(uiState.settings.builtInTrackStates),
                         isLiveSessionActive = uiState.isLiveSessionActive,
                         currentMp3Uri = uiState.currentMp3Uri,
                         currentMp3Title = uiState.currentMp3Title,
@@ -98,6 +99,8 @@ class MainActivity : ComponentActivity() {
                         onAddMp3Tracks = viewModel::addMp3Tracks,
                         onToggleTrackEnabled = viewModel::toggleMp3TrackEnabled,
                         onPlayMp3Track = viewModel::playMp3Track,
+                        onToggleBuiltInTrackEnabled = viewModel::toggleBuiltInTrackEnabled,
+                        onPlayBuiltInTrack = viewModel::playBuiltInTrack,
                         onStopPreview = viewModel::stopMp3Preview,
                         onSetBgmOnlyWhenLive = viewModel::setBgmOnlyWhenLive,
                         onSetUseBuiltInCopyrightFreeBgm = viewModel::setUseBuiltInCopyrightFreeBgm,
