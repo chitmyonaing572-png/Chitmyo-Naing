@@ -21,8 +21,21 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK & Licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n8933bad161af4178b1185d1a37fbf41ea5269c55" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
+          SDK_MGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDK_MGR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDK_MGR="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -n "$SDK_MGR" ]; then
+            yes | "$SDK_MGR" --licenses >/dev/null 2>&1 || true
+          fi
 
       - name: Prepare debug keystore
         run: |
@@ -52,8 +65,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete latest --yes 2>/dev/null || true
-          gh release create latest TeaShopLive.apk \
-            --title "TeaShop Live APK" \
-            --notes "TeaShop Live Android APK - Download TeaShopLive.apk and install on your phone." \
-            --latest
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest TeaShopLive.apk --clobber
+          else
+            gh release create latest TeaShopLive.apk \
+              --title "TeaShop Live APK" \
+              --notes "TeaShop Live Android APK - Download TeaShopLive.apk and install on your phone." \
+              --latest
+          fi
