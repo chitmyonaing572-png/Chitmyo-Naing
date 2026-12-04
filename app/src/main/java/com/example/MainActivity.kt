@@ -70,9 +70,13 @@ class MainActivity : ComponentActivity() {
                 TeaShopStageScreen(
                     uiState = uiState,
                     onToggleBroadcastMode = viewModel::toggleBroadcastMode,
+                    onToggleLiveSession = viewModel::toggleLiveSession,
+                    onSetCameraEnabled = viewModel::setCameraEnabled,
+                    onToggleCameraLens = viewModel::toggleCameraLens,
                     onToggleAutoCrowd = viewModel::toggleAutoCrowd,
                     onToggleSoundQuick = viewModel::toggleSoundQuick,
                     onSubmitManualOrder = viewModel::submitManualOrder,
+                    onQuickJoin = viewModel::triggerQuickJoin,
                     onQuickFollow = viewModel::triggerQuickFollow,
                     onQuickGift = viewModel::triggerQuickGift,
                     onQuickLikeBurst = viewModel::triggerQuickLikeBurst,
@@ -86,10 +90,15 @@ class MainActivity : ComponentActivity() {
                 if (showMusicSheet) {
                     BackgroundMusicSheet(
                         settings = uiState.settings,
+                        isLiveSessionActive = uiState.isLiveSessionActive,
+                        currentMp3Uri = uiState.currentMp3Uri,
                         currentMp3Title = uiState.currentMp3Title,
                         ttsBurmeseReady = uiState.ttsBurmeseReady,
                         onAddMp3Tracks = viewModel::addMp3Tracks,
+                        onToggleTrackEnabled = viewModel::toggleMp3TrackEnabled,
                         onPlayMp3Track = viewModel::playMp3Track,
+                        onStopPreview = viewModel::stopMp3Preview,
+                        onSetBgmOnlyWhenLive = viewModel::setBgmOnlyWhenLive,
                         onRemoveMp3Track = viewModel::removeMp3Track,
                         onTestBurmeseVoice = viewModel::testBurmeseVoice,
                         onDismiss = { showMusicSheet = false }

@@ -1,5 +1,9 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,11 +52,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WavingHand
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -69,14 +75,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.model.BridgeConnectionState
 import com.example.model.DishType
@@ -95,9 +104,13 @@ import com.example.ui.theme.WarmCream
 fun TeaShopStageScreen(
     uiState: TeaShopUiState,
     onToggleBroadcastMode: () -> Unit,
+    onToggleLiveSession: () -> Unit,
+    onSetCameraEnabled: (Boolean) -> Unit,
+    onToggleCameraLens: () -> Unit,
     onToggleAutoCrowd: () -> Unit,
     onToggleSoundQuick: () -> Unit,
     onSubmitManualOrder: (String, DishType?) -> Unit,
+    onQuickJoin: () -> Unit,
     onQuickFollow: () -> Unit,
     onQuickGift: () -> Unit,
     onQuickLikeBurst: () -> Unit,
@@ -108,7 +121,39 @@ fun TeaShopStageScreen(
     onOpenMenuDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var manualInput by remember { mutableStateOf("") }
+    var cameraPermissionHint by remember { mutableStateOf(false) }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            cameraPermissionHint = false
+            onSetCameraEnabled(true)
+        } else {
+            cameraPermissionHint = true
+            onSetCameraEnabled(false)
+        }
+    }
+
+    val handleCameraToggle = {
+        if (uiState.cameraEnabled) {
+            onSetCameraEnabled(false)
+        } else {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm) {
+                cameraPermissionHint = false
+                onSetCameraEnabled(true)
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }
+    }
+
     val seatedCount = remember(uiState.tables) {
         uiState.tables.sumOf { tbl -> tbl.seats.count { it != null } }
     }
@@ -138,19 +183,19 @@ fun TeaShopStageScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(175.dp)
+                    .height(170.dp)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color(0xCC160B06),
-                                Color(0x66160B06),
+                                Color(0x55160B06),
                                 Color.Transparent
                             )
                         )
                     )
             )
 
-            // 2. Interactive Floor with Tables, Burmese Patrons, Waiter, and Reactions
+            // 2. Interactive Floor with 8 Painted Tables, Burmese Patrons, Waiter, and Reactions
             TeaShopFloorLayer(
                 tables = uiState.tables,
                 waiter = uiState.waiter,
@@ -158,7 +203,7 @@ fun TeaShopStageScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // 3. Top Live Streamer Overlay (Kept strictly compact at the top above the counter)
+            // 3. Top TikTok Live Style Streamer Overlay (kept compact at top above the counter)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -168,12 +213,15 @@ fun TeaShopStageScreen(
                 val audioActive = uiState.settings.sfxEnabled || uiState.settings.bgmEnabled
                 TopHeaderBar(
                     shopName = uiState.settings.shopName,
+                    currentLikes = uiState.currentLikes,
                     seatedCount = seatedCount,
-                    servedCount = uiState.sessionOrdersServed,
-                    mp3Count = uiState.settings.mp3Playlist.size,
+                    totalViewers = maxOf(uiState.totalViewersCount, seatedCount),
+                    mp3Count = uiState.settings.mp3Playlist.count { it.enabled },
+                    cameraEnabled = uiState.cameraEnabled,
                     connectionState = uiState.connectionState,
                     broadcastMode = uiState.broadcastMode,
                     audioActive = audioActive,
+                    onToggleCamera = handleCameraToggle,
                     onToggleSoundQuick = onToggleSoundQuick,
                     onToggleBroadcastMode = onToggleBroadcastMode,
                     onOpenMusicSheet = onOpenMusicSheet,
@@ -184,21 +232,35 @@ fun TeaShopStageScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                LikeGoalBar(
-                    currentLikes = uiState.currentLikes,
-                    goalTarget = uiState.settings.likeGoalTarget
-                )
+                // Live Status Pill + Elapsed Clock (matches "LIVE • handle | 12:57:55" in screenshot) + Like Goal
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiveBadgeAndTimerRow(
+                        handle = uiState.settings.tiktokHandle.ifBlank { "TeaShop" },
+                        isLiveActive = uiState.isLiveSessionActive,
+                        elapsedSec = uiState.liveElapsedSec,
+                        onToggleLiveSession = onToggleLiveSession
+                    )
+                    LikeGoalBar(
+                        currentLikes = uiState.currentLikes,
+                        goalTarget = uiState.settings.likeGoalTarget,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(5.dp))
 
-                // Two-column HUD kept compact at top: Left (Ticker + Chalkboard) | Right (Menu Board)
+                // Two-column HUD kept compact at top: Left (Ticker + Chalkboard) | Right (Hanging Menu Board)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.Top
                 ) {
                     Column(
-                        modifier = Modifier.weight(0.95f),
+                        modifier = Modifier.weight(0.92f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (uiState.tickerItems.isNotEmpty()) {
@@ -209,7 +271,7 @@ fun TeaShopStageScreen(
 
                     HangingMenuBoard(
                         onClick = onOpenMenuDialog,
-                        modifier = Modifier.weight(1.05f)
+                        modifier = Modifier.weight(1.08f)
                     )
                 }
 
@@ -218,7 +280,7 @@ fun TeaShopStageScreen(
                     visible = uiState.vipAnnouncement != null,
                     enter = fadeIn() + slideInVertically { -it / 2 },
                     exit = fadeOut() + slideOutVertically { -it / 2 },
-                    modifier = Modifier.padding(top = 8.dp)
+                    modifier = Modifier.padding(top = 6.dp)
                 ) {
                     uiState.vipAnnouncement?.let { msg ->
                         Box(
@@ -246,9 +308,77 @@ fun TeaShopStageScreen(
                         }
                     }
                 }
+
+                if (cameraPermissionHint) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xD85E1A1A))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "📷 ကင်မရာဖွင့်ရန် Camera Permission ခွင့်ပြုပေးပါ",
+                            color = WarmCream,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
             }
 
-            // 4. Bottom Host Control Dock (automatically hidden in Broadcast Mode for clean TikTok Live!)
+            // 4. Draggable Host Camera PiP Window (Camera ON / OFF)
+            if (uiState.cameraEnabled) {
+                HostCameraPipOverlay(
+                    useFrontCamera = uiState.useFrontCamera,
+                    onFlipCamera = onToggleCameraLens,
+                    onCloseCamera = { onSetCameraEnabled(false) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = 10.dp,
+                            bottom = if (uiState.broadcastMode) 28.dp else 166.dp
+                        )
+                )
+            }
+
+            // 5. TikTok-style Bottom-Left Join Welcome Banner ("👋 myo naing joined")
+            AnimatedVisibility(
+                visible = uiState.recentJoinWelcome != null,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(
+                        start = 10.dp,
+                        end = 130.dp,
+                        bottom = if (uiState.broadcastMode) 28.dp else 160.dp
+                    )
+            ) {
+                uiState.recentJoinWelcome?.let { welcome ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xBF120905))
+                            .border(1.dp, GoldenVip.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(text = "👋", fontSize = 13.sp)
+                        Text(
+                            text = welcome,
+                            color = WarmCream,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // 6. Bottom Host Control Dock (automatically hidden in Broadcast Mode for clean TikTok Live!)
             AnimatedVisibility(
                 visible = !uiState.broadcastMode,
                 enter = fadeIn() + slideInVertically { it },
@@ -264,6 +394,7 @@ fun TeaShopStageScreen(
                         onSubmitManualOrder(manualInput, dish)
                         manualInput = ""
                     },
+                    onQuickJoin = onQuickJoin,
                     onQuickFollow = onQuickFollow,
                     onQuickGift = onQuickGift,
                     onQuickLikeBurst = onQuickLikeBurst
@@ -276,12 +407,15 @@ fun TeaShopStageScreen(
 @Composable
 private fun TopHeaderBar(
     shopName: String,
+    currentLikes: Int,
     seatedCount: Int,
-    servedCount: Int,
+    totalViewers: Int,
     mp3Count: Int,
+    cameraEnabled: Boolean,
     connectionState: BridgeConnectionState,
     broadcastMode: Boolean,
     audioActive: Boolean,
+    onToggleCamera: () -> Unit,
     onToggleSoundQuick: () -> Unit,
     onToggleBroadcastMode: () -> Unit,
     onOpenMusicSheet: () -> Unit,
@@ -294,7 +428,7 @@ private fun TopHeaderBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Streamer / Shop Info Pill
+        // TikTok-style Streamer Profile Pill (avatar + shop name + likes + viewer count)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -303,7 +437,7 @@ private fun TopHeaderBar(
                 .background(SurfaceGlassDark)
                 .border(1.dp, MilkTeaAmber.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
                 .clickable(onClick = onOpenSettingsSheet)
-                .padding(start = 4.dp, end = 8.dp, top = 3.dp, bottom = 3.dp)
+                .padding(start = 3.dp, end = 8.dp, top = 3.dp, bottom = 3.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -319,20 +453,21 @@ private fun TopHeaderBar(
                 Text(
                     text = shopName,
                     color = WarmCream,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "🪑$seatedCount • 🍽️$servedCount",
+                        text = "♥ $currentLikes • 👥$totalViewers • 🪑$seatedCount",
                         color = GoldenVip,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                     val dotColor = when (connectionState) {
                         is BridgeConnectionState.Connected -> Color(0xFF4CAF50)
@@ -352,14 +487,32 @@ private fun TopHeaderBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            // Camera ON / OFF Toggle (Always visible so host can switch cam ON/OFF anytime)
+            IconButton(
+                onClick = onToggleCamera,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (cameraEnabled) Color(0xCC2E7D32) else SurfaceGlassDark)
+                    .testTag("camera_toggle_button")
+            ) {
+                Icon(
+                    imageVector = if (cameraEnabled) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                    contentDescription = if (cameraEnabled) "Turn Camera Off" else "Turn Camera On",
+                    tint = if (cameraEnabled) Color(0xFFB9F6CA) else WarmCream,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+
             if (!broadcastMode) {
                 IconButton(
                     onClick = onOpenMusicSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("music_playlist_button")
@@ -368,7 +521,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.MusicNote,
                         contentDescription = "MP3 Music Playlist ($mp3Count/5)",
                         tint = if (mp3Count > 0) Color(0xFF80CBC4) else WarmCream,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
@@ -376,7 +529,7 @@ private fun TopHeaderBar(
                     onClick = onToggleSoundQuick,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("sound_toggle_button")
@@ -385,7 +538,7 @@ private fun TopHeaderBar(
                         imageVector = if (audioActive) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                         contentDescription = if (audioActive) "Mute Game Audio" else "Enable Game Audio",
                         tint = if (audioActive) GoldenVip else Color(0xFFFF8A80),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
@@ -393,7 +546,7 @@ private fun TopHeaderBar(
                     onClick = onOpenAiSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("ai_host_button")
@@ -402,7 +555,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = "AI Tea Shop Co-Host",
                         tint = GoldenVip,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
@@ -410,7 +563,7 @@ private fun TopHeaderBar(
                     onClick = onOpenBridgeSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("bridge_button")
@@ -419,7 +572,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.LiveTv,
                         contentDescription = "TikTok Live Bridge",
                         tint = if (connectionState is BridgeConnectionState.Connected) Color(0xFF69F0AE) else WarmCream,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
@@ -427,7 +580,7 @@ private fun TopHeaderBar(
                     onClick = onOpenSettingsSheet,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(SurfaceGlassDark)
                         .testTag("settings_button")
@@ -436,7 +589,7 @@ private fun TopHeaderBar(
                         imageVector = Icons.Filled.Settings,
                         contentDescription = "Shop Settings",
                         tint = WarmCream,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
@@ -446,7 +599,7 @@ private fun TopHeaderBar(
                 onClick = onToggleBroadcastMode,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(34.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(if (broadcastMode) Color(0x55000000) else MilkTeaAmber)
                     .testTag("broadcast_mode_button")
@@ -455,7 +608,74 @@ private fun TopHeaderBar(
                     imageVector = if (broadcastMode) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                     contentDescription = if (broadcastMode) "Show Host Controls" else "Clean Broadcast Mode",
                     tint = if (broadcastMode) WarmCream.copy(alpha = 0.8f) else EspressoDark,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveBadgeAndTimerRow(
+    handle: String,
+    isLiveActive: Boolean,
+    elapsedSec: Long,
+    onToggleLiveSession: () -> Unit
+) {
+    val hrs = elapsedSec / 3600
+    val mins = (elapsedSec % 3600) / 60
+    val secs = elapsedSec % 60
+    val timerText = "%02d:%02d:%02d".format(hrs, mins, secs)
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clickable(onClick = onToggleLiveSession)
+            .testTag("live_session_toggle")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (isLiveActive) Color(0xCC215938) else Color(0xBB3A261C))
+                .border(
+                    width = 0.9.dp,
+                    color = if (isLiveActive) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.25f),
+                    shape = RoundedCornerShape(6.dp)
+                )
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(if (isLiveActive) Color(0xFFFF3B5C) else Color(0xFF9E9E9E))
+            )
+            Text(
+                text = if (isLiveActive) "LIVE • $handle" else "Live စမည်",
+                color = WarmCream,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+
+        if (isLiveActive) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xCC215938))
+                    .border(0.9.dp, Color(0x8869F0AE), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = timerText,
+                    color = WarmCream,
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -465,15 +685,15 @@ private fun TopHeaderBar(
 @Composable
 private fun LikeGoalBar(
     currentLikes: Int,
-    goalTarget: Int
+    goalTarget: Int,
+    modifier: Modifier = Modifier
 ) {
     val progress = (currentLikes.toFloat() / goalTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
             .background(SurfaceGlassDark)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 7.dp, vertical = 2.5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -481,15 +701,15 @@ private fun LikeGoalBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "🔥 Like Goal • ပန်းတိုင်",
+                text = "🔥 Like Goal",
                 color = WarmCream,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "$currentLikes / $goalTarget ❤️",
+                text = "$currentLikes/$goalTarget ❤️",
                 color = GoldenVip,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -497,15 +717,15 @@ private fun LikeGoalBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(3.dp))
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
                 .background(Color.White.copy(alpha = 0.16f))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(progress.coerceAtLeast(0.03f))
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(RoundedCornerShape(2.dp))
                     .background(
                         Brush.horizontalGradient(listOf(RosePink, GoldenVip))
                     )
@@ -563,22 +783,15 @@ private fun HowToPlayChalkboard() {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "💬 Comment → ဝင်ထိုင် မှာစား",
+            text = "💬 Comment → ဝင်ထိုင်ပြီး မှာစား",
             color = WarmCream,
             fontSize = 9.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "➕ Follow → ဝင်ထိုင်",
+            text = "➕ Follow → ဝင်ထိုင် (Follow)",
             color = WarmCream,
-            fontSize = 9.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = "🎁 Tip/Gift → VIP စားပွဲ",
-            color = Color(0xFFFFE082),
             fontSize = 9.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -687,6 +900,7 @@ private fun HostControlDock(
     autoCrowdEnabled: Boolean,
     onToggleAutoCrowd: () -> Unit,
     onSubmitOrder: (DishType?) -> Unit,
+    onQuickJoin: () -> Unit,
     onQuickFollow: () -> Unit,
     onQuickGift: () -> Unit,
     onQuickLikeBurst: () -> Unit
@@ -724,6 +938,14 @@ private fun HostControlDock(
                     contentColor = WarmCream,
                     onClick = onToggleAutoCrowd,
                     testTag = "auto_crowd_button"
+                )
+                ActionPill(
+                    icon = Icons.Filled.WavingHand,
+                    label = "+ Join",
+                    containerColor = Color(0xFF00796B),
+                    contentColor = WarmCream,
+                    onClick = onQuickJoin,
+                    testTag = "quick_join_button"
                 )
                 ActionPill(
                     icon = Icons.Filled.ChatBubble,
@@ -802,7 +1024,7 @@ private fun HostControlDock(
                 ) {
                     if (manualInput.isEmpty()) {
                         Text(
-                            text = "နာမည်: မှာစားမယ့်မုန့် (ဥပမာ Kyaw: ပလာတာ)",
+                            text = "Type... (ဥပမာ Kyaw: ပလာတာ)",
                             color = WarmCream.copy(alpha = 0.45f),
                             fontSize = 12.sp,
                             maxLines = 1,

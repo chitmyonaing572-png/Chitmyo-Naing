@@ -560,7 +560,11 @@ class TikTokLiveBridge(
                 viewerName = viewerName,
                 count = (data.likeCount ?: data.count ?: 5).coerceIn(1, 100)
             )
-            "chat", "comment", "order", "member" -> {
+            "member", "join", "enter" -> IncomingLiveEvent(
+                type = LiveEventType.JOIN,
+                viewerName = viewerName
+            )
+            "chat", "comment", "order" -> {
                 val commentText = data.comment?.ifEmpty { null }
                     ?: data.text?.ifEmpty { null }
                     ?: data.message?.ifEmpty { null }

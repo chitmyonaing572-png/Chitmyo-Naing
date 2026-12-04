@@ -33,6 +33,7 @@ import com.example.network.TikTokLiveBridge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,13 +65,19 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     val aiUiState: StateFlow<AiHostUiState> = _aiUiState.asStateFlow()
 
     private val waiterQueue = ArrayDeque<WaiterOrder>()
+    private val burmeseSpeechQueue = Channel<String>(capacity = 4)
+    private val manualLiveFlow = MutableStateFlow(false)
+
     private var waiterJob: Job? = null
     private var autoCrowdJob: Job? = null
+    private var liveTimerJob: Job? = null
+    private var joinBannerJob: Job? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsSupportsBurmese = false
     private var wasConnected = false
     private var activeUtterances = 0
+    private var lastJoinSpeechMs = 0L
 
     private val avatarPalette = listOf(
         Color(0xFFE57373),
@@ -88,6 +95,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         observeSettingsAndBridge()
         startSeatExpirationLoop()
         startWaiterLoop()
+        startBurmeseSpeechWorker()
     }
 
     private fun initTts(preferGoogleEngine: Boolean = true) {
@@ -153,15 +161,11 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                         }
                     }
                     ttsSupportsBurmese = matched
-                    if (!matched) {
-                        engine.setLanguage(Locale.US)
-                    }
                 }
 
                 ttsReady = true
                 _uiState.update { it.copy(ttsBurmeseReady = ttsSupportsBurmese) }
             } else if (preferGoogleEngine) {
-                // Retry with system default TTS engine if Google TTS wasn't available
                 tts?.shutdown()
                 initTts(preferGoogleEngine = false)
             }
@@ -178,11 +182,50 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun startBurmeseSpeechWorker() {
+        viewModelScope.launch {
+            for (phrase in burmeseSpeechQueue) {
+                if (!_uiState.value.settings.ttsEnabled) continue
+                if (ttsReady && ttsSupportsBurmese) {
+                    val queueMode = if (activeUtterances >= 2) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                    tts?.speak(phrase, queueMode, null, UUID.randomUUID().toString())
+                } else {
+                    // Use Gemini Burmese Voice (gemini-3.8-flash-tts) automatically so voice is ALWAYS Burmese!
+                    val wav = aiAssistant.synthesizeBurmeseSpeechWav(phrase)
+                    if (wav != null) {
+                        soundEngine.playWavVoiceClip(wav)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun speakBurmese(phrase: String, immediateFlush: Boolean = false) {
+        if (!_uiState.value.settings.ttsEnabled) return
+        if (ttsReady && ttsSupportsBurmese) {
+            val mode = if (immediateFlush || activeUtterances >= 2) {
+                TextToSpeech.QUEUE_FLUSH
+            } else {
+                TextToSpeech.QUEUE_ADD
+            }
+            tts?.speak(phrase, mode, null, UUID.randomUUID().toString())
+        } else {
+            if (immediateFlush) {
+                while (burmeseSpeechQueue.tryReceive().isSuccess) {
+                    // drain older queued items
+                }
+            }
+            burmeseSpeechQueue.trySend(phrase)
+        }
+    }
+
     private data class BridgeAndAudioSnapshot(
-        val settings: com.example.model.ShopSettings,
+        val settings: ShopSettings,
         val connState: BridgeConnectionState,
         val logs: List<String>,
-        val mp3Title: String?
+        val mp3Uri: String?,
+        val mp3Title: String?,
+        val manualLive: Boolean
     )
 
     private fun observeSettingsAndBridge() {
@@ -191,34 +234,54 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                 preferences.settingsFlow,
                 bridge.connectionState,
                 bridge.logs,
-                soundEngine.currentMp3Title
-            ) { settings, connState, logs, mp3Title ->
-                BridgeAndAudioSnapshot(settings, connState, logs, mp3Title)
+                combine(soundEngine.currentMp3Uri, soundEngine.currentMp3Title, manualLiveFlow) { uri, title, live ->
+                    Triple(uri, title, live)
+                }
+            ) { settings, connState, logs, triple ->
+                BridgeAndAudioSnapshot(
+                    settings = settings,
+                    connState = connState,
+                    logs = logs,
+                    mp3Uri = triple.first,
+                    mp3Title = triple.second,
+                    manualLive = triple.third
+                )
             }.collect { snap ->
                 val settings = snap.settings
                 val connState = snap.connState
-                val logs = snap.logs
-                val mp3Title = snap.mp3Title
-
-                soundEngine.updateAudioConfig(settings.sfxEnabled, settings.bgmEnabled, settings.mp3Playlist)
                 val isNowConnected = connState is BridgeConnectionState.Connected
+                val liveActive = isNowConnected || snap.manualLive
+
                 if (isNowConnected && !wasConnected) {
                     soundEngine.playConnectSuccess()
                 }
                 wasConnected = isNowConnected
+
+                syncLiveTimer(liveActive)
+
+                soundEngine.updateAudioConfig(
+                    sfx = settings.sfxEnabled,
+                    bgm = settings.bgmEnabled,
+                    bgmOnlyWhenLive = settings.bgmOnlyWhenLive,
+                    liveActive = liveActive,
+                    tracks = settings.mp3Playlist
+                )
 
                 if (settings.localServerEnabled) {
                     bridge.startLocalWebhookServer(settings.localServerPort)
                 } else {
                     bridge.stopLocalWebhookServer()
                 }
+
                 _uiState.update { state ->
                     state.copy(
                         settings = settings,
                         connectionState = connState,
-                        bridgeLogs = logs,
+                        bridgeLogs = snap.logs,
                         localIpAddress = bridge.getDeviceLocalIp(),
-                        currentMp3Title = mp3Title
+                        currentMp3Uri = snap.mp3Uri,
+                        currentMp3Title = snap.mp3Title,
+                        isLiveSessionActive = liveActive
                     )
                 }
             }
@@ -228,6 +291,23 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             bridge.events.collect { event ->
                 handleLiveEvent(event)
             }
+        }
+    }
+
+    private fun syncLiveTimer(liveActive: Boolean) {
+        if (liveActive) {
+            if (liveTimerJob?.isActive != true) {
+                liveTimerJob = viewModelScope.launch {
+                    while (isActive) {
+                        delay(1000L)
+                        _uiState.update { it.copy(liveElapsedSec = it.liveElapsedSec + 1L) }
+                    }
+                }
+            }
+        } else {
+            liveTimerJob?.cancel()
+            liveTimerJob = null
+            _uiState.update { it.copy(liveElapsedSec = 0L) }
         }
     }
 
@@ -259,14 +339,13 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     if (waiterQueue.isNotEmpty()) waiterQueue.removeFirst() else null
                 }
                 if (nextOrder == null) {
-                    // Return to counter idle position if away
                     val currentWaiter = _uiState.value.waiter
                     if (currentWaiter.carryingDish != null || currentWaiter.targetTableId != null) {
                         _uiState.update {
                             it.copy(
                                 waiter = WaiterState(
                                     normX = 0.50f,
-                                    normY = 0.42f,
+                                    normY = 0.41f,
                                     carryingDish = null,
                                     targetTableId = null,
                                     statusBubble = null
@@ -285,30 +364,30 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                         it.copy(
                             waiter = WaiterState(
                                 normX = 0.50f,
-                                normY = 0.42f,
+                                normY = 0.41f,
                                 carryingDish = nextOrder.dish,
                                 targetTableId = targetTable.id,
                                 statusBubble = "${nextOrder.dish.burmeseName} လာပြီ!"
                             )
                         )
                     }
-                    delay(350L)
+                    delay(360L)
 
-                    // Walk to customer's table
+                    // Walk down central aisle & deliver to customer's table
                     _uiState.update {
                         it.copy(
                             waiter = WaiterState(
-                                normX = targetTable.normX,
-                                normY = (targetTable.normY - 0.045f).coerceIn(0.42f, 0.88f),
+                                normX = if (targetTable.normX < 0.5f) 0.42f else 0.58f,
+                                normY = (targetTable.normY - 0.03f).coerceIn(0.41f, 0.87f),
                                 carryingDish = nextOrder.dish,
                                 targetTableId = targetTable.id,
                                 statusBubble = "${nextOrder.viewerName} အတွက်!"
                             )
                         )
                     }
-                    delay(950L)
+                    delay(900L)
 
-                    // Deliver dish on table
+                    // Deliver dish on table + Play tray chime & Burmese waiter delivery voice!
                     _uiState.update { state ->
                         val newTables = state.tables.map { tbl ->
                             if (tbl.id == nextOrder.tableId) {
@@ -317,7 +396,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                                 if (existing != null) {
                                     newSeats[nextOrder.seatIndex] = existing.copy(
                                         orderDelivered = true,
-                                        speechText = "ကျေးဇူးပါ!"
+                                        speechText = nextOrder.dish.burmeseName
                                     )
                                 }
                                 tbl.copy(seats = newSeats)
@@ -333,8 +412,9 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                     soundEngine.playWaiterServe()
+                    speakBurmese("${nextOrder.viewerName} အတွက် ${nextOrder.dish.burmeseName} ရပါပြီ ခင်ဗျာ")
                     preferences.incrementAllTimeOrders()
-                    delay(450L)
+                    delay(480L)
                 }
             }
         }
@@ -343,6 +423,17 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     fun handleLiveEvent(event: IncomingLiveEvent) {
         val cleanName = event.viewerName.trim().ifEmpty { "Guest" }.take(18)
         when (event.type) {
+            LiveEventType.JOIN -> {
+                soundEngine.playFollowChime()
+                triggerJoinWelcome("$cleanName joined • မင်္ဂလာပါ ကြိုဆိုပါတယ်!")
+                seatJoiningViewer(cleanName)
+                val now = System.currentTimeMillis()
+                if (now - lastJoinSpeechMs > 3200L) {
+                    lastJoinSpeechMs = now
+                    speakBurmese("$cleanName မင်္ဂလာပါ၊ လက်ဖက်ရည်ဆိုင်မှ ကြိုဆိုပါတယ်")
+                }
+            }
+
             LiveEventType.LIKE -> {
                 soundEngine.playLikePop()
                 _uiState.update { state ->
@@ -370,22 +461,25 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     isVip = false,
                     isFollow = true,
                     speech = "Follow ပါတယ်!",
-                    actionText = "Follow ဝင်ထိုင်"
+                    actionText = "Follow ဝင်ထိုင်",
+                    queueWaiter = true
                 )
+                speakBurmese("$cleanName Follow လုပ်ပေးလို့ ကျေးဇူးတင်ပါတယ်")
             }
 
             LiveEventType.GIFT -> {
                 soundEngine.playVipFanfare()
-                val dish = if (event.giftName.isNotEmpty()) DishType.VIP_CAKE else DishType.VIP_CAKE
                 seatOrUpdateCustomer(
                     viewerName = cleanName,
-                    dish = dish,
+                    dish = DishType.VIP_CAKE,
                     isVip = true,
                     isFollow = false,
-                    speech = "VIP 🍰 ${event.giftName}",
-                    actionText = "🎁 ${event.giftName.ifEmpty { "Gift" }} • VIP စားပွဲ"
+                    speech = "VIP 🍰",
+                    actionText = "🎁 ${event.giftName.ifEmpty { "Gift" }} • VIP စားပွဲ",
+                    queueWaiter = true
                 )
                 triggerVipBanner("$cleanName မှ ${event.giftName.ifEmpty { "Gift" }} ပို့ပြီး VIP စားပွဲ ဝင်ထိုင်ပါပြီ!")
+                speakBurmese("$cleanName ရွှေရောင် VIP စားပွဲ ကြိုဆိုပါတယ်")
             }
 
             LiveEventType.COMMENT -> {
@@ -397,9 +491,57 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     isVip = false,
                     isFollow = false,
                     speech = matchedDish.burmeseName,
-                    actionText = matchedDish.burmeseName
+                    actionText = matchedDish.burmeseName,
+                    queueWaiter = true
                 )
+                speakBurmese("$cleanName က ${matchedDish.burmeseName} မှာပါတယ်")
             }
+        }
+    }
+
+    private fun seatJoiningViewer(viewerName: String) {
+        val viewerKey = viewerName.lowercase()
+        val now = System.currentTimeMillis()
+        _uiState.update { state ->
+            val mutableTables = state.tables.map { it.copy(seats = it.seats.toMutableList()) }
+            val alreadySeated = mutableTables.any { tbl -> tbl.seats.any { it?.viewerId == viewerKey } }
+
+            if (!alreadySeated) {
+                val emptySlot = findEmptySlotOnly(mutableTables)
+                if (emptySlot != null) {
+                    val (tIdx, sIdx) = emptySlot
+                    val avatarColor = avatarPalette[(viewerKey.hashCode().ushr(1)) % avatarPalette.size]
+                    val patronStyle = PatronStyle.entries[(viewerKey.hashCode().ushr(2)) % PatronStyle.entries.size]
+                    val guest = SeatedCustomer(
+                        viewerId = viewerKey,
+                        viewerName = viewerName,
+                        dish = DishType.TEA,
+                        isVip = false,
+                        isFollow = false,
+                        orderDelivered = true,
+                        avatarColor = avatarColor,
+                        patronStyle = patronStyle,
+                        speechText = "မင်္ဂလာပါ!",
+                        seatedAtMs = now
+                    )
+                    (mutableTables[tIdx].seats as MutableList)[sIdx] = guest
+                }
+            }
+
+            val newTicker = OrderTickerItem(
+                id = UUID.randomUUID().toString(),
+                viewerName = viewerName,
+                actionText = "👋 ကြိုဆိုပါတယ် (Joined)",
+                dish = null,
+                isVip = false
+            )
+            val seatedCount = mutableTables.sumOf { tbl -> tbl.seats.count { it != null } }
+
+            state.copy(
+                tables = mutableTables,
+                tickerItems = (listOf(newTicker) + state.tickerItems).take(6),
+                totalViewersCount = maxOf(state.totalViewersCount + 1, seatedCount + 5)
+            )
         }
     }
 
@@ -409,7 +551,8 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         isVip: Boolean,
         isFollow: Boolean,
         speech: String,
-        actionText: String
+        actionText: String,
+        queueWaiter: Boolean
     ) {
         val viewerKey = viewerName.lowercase()
         val now = System.currentTimeMillis()
@@ -419,7 +562,6 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { state ->
             val mutableTables = state.tables.map { it.copy(seats = it.seats.toMutableList()) }
 
-            // 1. Check if viewer is already seated
             var existingLoc: Pair<Int, Int>? = null
             for (tIdx in mutableTables.indices) {
                 val sIdx = mutableTables[tIdx].seats.indexOfFirst {
@@ -438,7 +580,6 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                 val (tIdx, sIdx) = existingLoc
                 val currentCustomer = mutableTables[tIdx].seats[sIdx]!!
 
-                // If upgrading to VIP and currently at regular table, try moving to VIP table
                 if (isVip && !mutableTables[tIdx].isVipTable) {
                     val vipTarget = findSeatSlot(mutableTables, preferVip = true)
                     if (vipTarget != null) {
@@ -524,36 +665,29 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             )
         }
 
-        synchronized(waiterQueue) {
-            waiterQueue.addLast(
-                WaiterOrder(
-                    id = UUID.randomUUID().toString(),
-                    tableId = assignedTableId,
-                    seatIndex = assignedSeatIndex,
-                    viewerName = viewerName,
-                    dish = dish,
-                    isVip = isVip
+        if (queueWaiter) {
+            synchronized(waiterQueue) {
+                waiterQueue.addLast(
+                    WaiterOrder(
+                        id = UUID.randomUUID().toString(),
+                        tableId = assignedTableId,
+                        seatIndex = assignedSeatIndex,
+                        viewerName = viewerName,
+                        dish = dish,
+                        isVip = isVip
+                    )
                 )
-            )
-        }
-
-        if (_uiState.value.settings.ttsEnabled && ttsReady) {
-            val announcement = if (ttsSupportsBurmese) {
-                when {
-                    isVip -> "$viewerName ရွှေရောင် VIP စားပွဲ ကြိုဆိုပါတယ်"
-                    isFollow -> "$viewerName Follow လုပ်ပေးလို့ ကျေးဇူးပါ"
-                    else -> "$viewerName က ${dish.burmeseName} မှာပါတယ်"
-                }
-            } else {
-                if (isVip) {
-                    "VIP welcome $viewerName"
-                } else {
-                    "$viewerName ${dish.englishName}"
-                }
             }
-            val queueMode = if (activeUtterances >= 2) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            tts?.speak(announcement, queueMode, null, UUID.randomUUID().toString())
         }
+    }
+
+    private fun findEmptySlotOnly(tables: List<ShopTable>): Pair<Int, Int>? {
+        val regularFirst = tables.indices.filter { !tables[it].isVipTable } + tables.indices.filter { tables[it].isVipTable }
+        for (tIdx in regularFirst) {
+            val emptySeat = tables[tIdx].seats.indexOfFirst { it == null }
+            if (emptySeat >= 0) return tIdx to emptySeat
+        }
+        return null
     }
 
     private fun findSeatSlot(tables: List<ShopTable>, preferVip: Boolean): Pair<Int, Int>? {
@@ -563,13 +697,11 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             tables.indices.filter { !tables[it].isVipTable } + tables.indices.filter { tables[it].isVipTable }
         }
 
-        // First try any open seat
         for (tIdx in primaryIndices) {
             val emptySeat = tables[tIdx].seats.indexOfFirst { it == null }
             if (emptySeat >= 0) return tIdx to emptySeat
         }
 
-        // Otherwise replace oldest customer in non-VIP (or any) table
         var oldestPair: Pair<Int, Int>? = null
         var oldestTime = Long.MAX_VALUE
         for (tIdx in primaryIndices) {
@@ -583,6 +715,17 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         return oldestPair ?: (0 to 0)
+    }
+
+    private fun triggerJoinWelcome(message: String) {
+        _uiState.update { it.copy(recentJoinWelcome = message) }
+        joinBannerJob?.cancel()
+        joinBannerJob = viewModelScope.launch {
+            delay(3600L)
+            _uiState.update { state ->
+                if (state.recentJoinWelcome == message) state.copy(recentJoinWelcome = null) else state
+            }
+        }
     }
 
     private fun triggerVipBanner(message: String) {
@@ -599,13 +742,29 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(broadcastMode = !it.broadcastMode) }
     }
 
+    fun toggleLiveSession() {
+        val next = !manualLiveFlow.value
+        manualLiveFlow.value = next
+        if (next) {
+            soundEngine.playConnectSuccess()
+        }
+    }
+
+    fun setCameraEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(cameraEnabled = enabled) }
+    }
+
+    fun toggleCameraLens() {
+        _uiState.update { it.copy(useFrontCamera = !it.useFrontCamera) }
+    }
+
     fun toggleAutoCrowd() {
         val next = !_uiState.value.autoCrowdEnabled
         _uiState.update { it.copy(autoCrowdEnabled = next) }
         autoCrowdJob?.cancel()
         if (next) {
             val sampleViewers = listOf(
-                "Kyaw Zin", "Su Myat", "Hlaing Min", "P.K.K Edit", "Thandar",
+                "Kyaw Zin", "Su Myat", "Hlaing Min", "Myo Naing", "Thandar",
                 "Min Khant", "Aye Chan", "Zin Mar", "Ko Ko", "May Thu", "Win Naing"
             )
             val sampleComments = listOf(
@@ -617,20 +776,19 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     val roll = Random.nextInt(100)
                     val user = sampleViewers.random()
                     when {
-                        roll < 65 -> handleLiveEvent(
+                        roll < 22 -> handleLiveEvent(IncomingLiveEvent(LiveEventType.JOIN, user))
+                        roll < 72 -> handleLiveEvent(
                             IncomingLiveEvent(LiveEventType.COMMENT, user, sampleComments.random())
                         )
-                        roll < 80 -> handleLiveEvent(
-                            IncomingLiveEvent(LiveEventType.FOLLOW, user)
-                        )
-                        roll < 92 -> handleLiveEvent(
+                        roll < 84 -> handleLiveEvent(IncomingLiveEvent(LiveEventType.FOLLOW, user))
+                        roll < 93 -> handleLiveEvent(
                             IncomingLiveEvent(LiveEventType.LIKE, user, count = Random.nextInt(5, 25))
                         )
                         else -> handleLiveEvent(
                             IncomingLiveEvent(LiveEventType.GIFT, user, giftName = "Rose Crown")
                         )
                     }
-                    delay(2200L)
+                    delay(2400L)
                 }
             }
         }
@@ -663,6 +821,11 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun triggerQuickJoin() {
+        val names = listOf("Myo Naing", "Nandar", "Ko Htet", "Ei Phyu", "Kyaw Swar")
+        handleLiveEvent(IncomingLiveEvent(LiveEventType.JOIN, names.random()))
+    }
+
     fun triggerQuickFollow() {
         val names = listOf("Nyi Nyi", "Hnin Wai", "Phyo Thu", "Shwe Yi", "Zaw Lin")
         handleLiveEvent(IncomingLiveEvent(LiveEventType.FOLLOW, names.random()))
@@ -684,7 +847,8 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 tables = createInitialTables(),
                 tickerItems = emptyList(),
-                vipAnnouncement = null
+                vipAnnouncement = null,
+                recentJoinWelcome = null
             )
         }
     }
@@ -709,6 +873,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun disconnectWebSocket() {
+        manualLiveFlow.value = false
         bridge.disconnectWebSocket()
     }
 
@@ -721,7 +886,6 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         val anyAudioOn = current.sfxEnabled || current.bgmEnabled
         val next = !anyAudioOn
         if (next) {
-            soundEngine.updateAudioConfig(sfx = true, bgm = true, tracks = current.mp3Playlist)
             soundEngine.playOrderBell()
         }
         viewModelScope.launch {
@@ -734,7 +898,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     fun addMp3Tracks(uris: List<Uri>) {
         if (uris.isEmpty()) return
         val resolver = getApplication<Application>().contentResolver
-        val added = uris.mapNotNull { uri ->
+        val added = uris.map { uri ->
             try {
                 resolver.takePersistableUriPermission(
                     uri,
@@ -743,7 +907,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
             } catch (_: Exception) {
             }
             val name = resolveDisplayName(uri)
-            Mp3Track(uri = uri.toString(), title = name)
+            Mp3Track(uri = uri.toString(), title = name, enabled = true)
         }
         viewModelScope.launch {
             preferences.updateSettings { current ->
@@ -759,6 +923,17 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         soundEngine.playConnectSuccess()
     }
 
+    fun toggleMp3TrackEnabled(index: Int, enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.updateSettings { current ->
+                val updated = current.mp3Playlist.mapIndexed { idx, track ->
+                    if (idx == index) track.copy(enabled = enabled) else track
+                }
+                current.copy(mp3Playlist = updated)
+            }
+        }
+    }
+
     fun removeMp3Track(index: Int) {
         viewModelScope.launch {
             preferences.updateSettings { current ->
@@ -769,22 +944,32 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun playMp3Track(index: Int) {
-        soundEngine.playMp3At(index)
+        val list = _uiState.value.settings.mp3Playlist
+        val target = list.getOrNull(index) ?: return
         viewModelScope.launch {
-            preferences.updateSettings { it.copy(bgmEnabled = true) }
+            preferences.updateSettings { current ->
+                val updated = current.mp3Playlist.mapIndexed { idx, track ->
+                    if (idx == index) track.copy(enabled = true) else track
+                }
+                current.copy(mp3Playlist = updated, bgmEnabled = true)
+            }
+        }
+        soundEngine.playTrackByUri(target.uri)
+    }
+
+    fun stopMp3Preview() {
+        soundEngine.stopPreviewOrPause()
+    }
+
+    fun setBgmOnlyWhenLive(onlyWhenLive: Boolean) {
+        viewModelScope.launch {
+            preferences.updateSettings { it.copy(bgmOnlyWhenLive = onlyWhenLive) }
         }
     }
 
     fun testBurmeseVoice() {
         soundEngine.playOrderBell()
-        if (ttsReady) {
-            val msg = if (ttsSupportsBurmese) {
-                "မင်္ဂလာပါ၊ လက်ဖက်ရည်ဆိုင်မှ ကြိုဆိုပါတယ်"
-            } else {
-                "Welcome to TeaShop Live"
-            }
-            tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
-        }
+        speakBurmese("မင်္ဂလာပါ၊ လက်ဖက်ရည်ဆိုင်မှ ကြိုဆိုပါတယ် ခင်ဗျာ", immediateFlush = true)
     }
 
     private fun resolveDisplayName(uri: Uri): String {
@@ -824,6 +1009,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         seatDurationSec: Int,
         sfxEnabled: Boolean,
         bgmEnabled: Boolean,
+        bgmOnlyWhenLive: Boolean,
         ttsEnabled: Boolean,
         localServerEnabled: Boolean
     ) {
@@ -836,6 +1022,7 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     seatDurationSec = seatDurationSec.coerceIn(20, 600),
                     sfxEnabled = sfxEnabled,
                     bgmEnabled = bgmEnabled,
+                    bgmOnlyWhenLive = bgmOnlyWhenLive,
                     ttsEnabled = ttsEnabled,
                     localServerEnabled = localServerEnabled
                 )
@@ -875,8 +1062,10 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
                     isVip = false,
                     isFollow = false,
                     speech = result.dish.burmeseName,
-                    actionText = "${result.dish.burmeseName} (AI)"
+                    actionText = "${result.dish.burmeseName} (AI)",
+                    queueWaiter = true
                 )
+                speakBurmese("$cleanName က ${result.dish.burmeseName} မှာပါတယ်")
                 _aiUiState.value = AiHostUiState.Success(
                     text = result.hostShoutout,
                     matchedDish = result.dish
@@ -901,6 +1090,9 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
         super.onCleared()
         autoCrowdJob?.cancel()
         waiterJob?.cancel()
+        liveTimerJob?.cancel()
+        joinBannerJob?.cancel()
+        burmeseSpeechQueue.close()
         soundEngine.release()
         bridge.shutdown()
         tts?.stop()
@@ -908,21 +1100,16 @@ class TeaShopViewModel(application: Application) : AndroidViewModel(application)
     }
 
     companion object {
+        // 8 tables (2 columns x 4 rows, 2 seats per table = 16 seats), matching the exact screenshot layout!
         private fun createInitialTables(): List<ShopTable> = listOf(
-            // Top-left table (near counter)
-            ShopTable(id = 1, isVipTable = false, normX = 0.27f, normY = 0.50f, maxSeats = 3, seats = List(3) { null }),
-            // Top-right regular table
-            ShopTable(id = 2, isVipTable = false, normX = 0.72f, normY = 0.49f, maxSeats = 2, seats = List(2) { null }),
-            // Mid-left table
-            ShopTable(id = 3, isVipTable = false, normX = 0.25f, normY = 0.65f, maxSeats = 3, seats = List(3) { null }),
-            // Mid-center-right VIP table
-            ShopTable(id = 4, isVipTable = true, normX = 0.73f, normY = 0.63f, maxSeats = 2, seats = List(2) { null }),
-            // Lower-left table
-            ShopTable(id = 5, isVipTable = false, normX = 0.26f, normY = 0.79f, maxSeats = 3, seats = List(3) { null }),
-            // Lower-right VIP table
-            ShopTable(id = 6, isVipTable = true, normX = 0.73f, normY = 0.78f, maxSeats = 3, seats = List(3) { null }),
-            // Front center table
-            ShopTable(id = 7, isVipTable = false, normX = 0.49f, normY = 0.86f, maxSeats = 2, seats = List(2) { null })
+            ShopTable(id = 1, isVipTable = false, normX = 0.25f, normY = 0.50f, maxSeats = 2, seats = List(2) { null }),
+            ShopTable(id = 2, isVipTable = false, normX = 0.75f, normY = 0.49f, maxSeats = 2, seats = List(2) { null }),
+            ShopTable(id = 3, isVipTable = false, normX = 0.24f, normY = 0.62f, maxSeats = 2, seats = List(2) { null }),
+            ShopTable(id = 4, isVipTable = true, normX = 0.75f, normY = 0.61f, maxSeats = 2, seats = List(2) { null }),
+            ShopTable(id = 5, isVipTable = false, normX = 0.25f, normY = 0.74f, maxSeats = 2, seats = List(2) { null }),
+            ShopTable(id = 6, isVipTable = true, normX = 0.74f, normY = 0.73f, maxSeats = 2, seats = List(2) { null }),
+            ShopTable(id = 7, isVipTable = false, normX = 0.26f, normY = 0.86f, maxSeats = 2, seats = List(2) { null }),
+            ShopTable(id = 8, isVipTable = false, normX = 0.74f, normY = 0.85f, maxSeats = 2, seats = List(2) { null })
         )
     }
 }

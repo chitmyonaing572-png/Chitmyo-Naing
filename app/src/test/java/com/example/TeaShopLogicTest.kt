@@ -100,4 +100,19 @@ class TeaShopLogicTest {
         assertEquals("Kyaw", decoded.events[0].viewerName)
         assertEquals("ပလာတာ", decoded.events[0].comment)
     }
+
+    @Test
+    fun bridgeJsonParser_parsesMemberJoinEvent() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = TikTokLiveBridge(scope)
+
+        val joinEvent = async(start = CoroutineStart.UNDISPATCHED) { bridge.events.first() }
+        val ok = bridge.parseAndEmitJson("""{"type":"member","nickname":"Myo Naing"}""")
+        assertTrue(ok)
+        val parsed = joinEvent.await()
+        assertEquals(LiveEventType.JOIN, parsed.type)
+        assertEquals("Myo Naing", parsed.viewerName)
+
+        scope.cancel()
+    }
 }

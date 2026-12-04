@@ -107,7 +107,7 @@ object TikTokProtobufDecoder {
             method.contains("MemberMessage", ignoreCase = true) -> {
                 val userName = extractUserNickname(pFields[2]?.firstOrNull()?.bytesValue)
                     ?: return null
-                IncomingLiveEvent(LiveEventType.FOLLOW, userName)
+                IncomingLiveEvent(LiveEventType.JOIN, userName)
             }
 
             else -> null

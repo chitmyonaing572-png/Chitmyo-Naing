@@ -223,4 +223,56 @@ class TeaShopAiAssistant {
         val matchedDish = DishType.menuDishes.find { it.id == dishId } ?: DishType.TEA
         return AiOrderResult(dish = matchedDish, hostShoutout = shoutout)
     }
+
+    @OptIn(com.google.firebase.ai.type.PublicPreviewAPI::class)
+    private val burmeseTtsModel by lazy {
+        val config = generationConfig {
+            responseModalities = listOf(com.google.firebase.ai.type.ResponseModality.AUDIO)
+            speechConfig = com.google.firebase.ai.type.SpeechConfig(
+                voice = com.google.firebase.ai.type.Voice("Kore"),
+                languageCode = "my-MM"
+            )
+        }
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.8-flash-tts",
+            generationConfig = config
+        )
+    }
+
+    private val ttsWavCache = object : LinkedHashMap<String, ByteArray>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean {
+            return size > 30
+        }
+    }
+
+    suspend fun synthesizeBurmeseSpeechWav(burmeseText: String): ByteArray? {
+        val clean = burmeseText.trim()
+        if (clean.isEmpty()) return null
+        synchronized(ttsWavCache) {
+            ttsWavCache[clean]?.let { return it }
+        }
+        return try {
+            val response = withTimeout(15_000L) {
+                val prompt = content {
+                    text(clean)
+                }
+                burmeseTtsModel.generateContent(prompt)
+            }
+            val part = response.candidates.firstOrNull()?.content?.parts?.firstOrNull()
+            val wav = (part as? com.google.firebase.ai.type.InlineDataPart)?.inlineData
+            if (wav != null && wav.size > 44) {
+                synchronized(ttsWavCache) {
+                    ttsWavCache[clean] = wav
+                }
+                wav
+            } else {
+                null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Gemini Burmese TTS unavailable: ${e.message}")
+            null
+        }
+    }
 }

@@ -110,6 +110,7 @@ enum class PatronStyle {
 }
 
 enum class LiveEventType {
+    JOIN,
     COMMENT,
     FOLLOW,
     GIFT,
@@ -154,7 +155,7 @@ data class WaiterOrder(
 @Immutable
 data class WaiterState(
     val normX: Float = 0.50f,
-    val normY: Float = 0.38f,
+    val normY: Float = 0.41f,
     val carryingDish: DishType? = null,
     val targetTableId: Int? = null,
     val statusBubble: String? = null
@@ -190,7 +191,8 @@ sealed class BridgeConnectionState {
 @Immutable
 data class Mp3Track(
     val uri: String,
-    val title: String
+    val title: String,
+    val enabled: Boolean = true
 )
 
 @Immutable
@@ -202,6 +204,7 @@ data class ShopSettings(
     val seatDurationSec: Int = 90,
     val sfxEnabled: Boolean = true,
     val bgmEnabled: Boolean = true,
+    val bgmOnlyWhenLive: Boolean = true,
     val ttsEnabled: Boolean = true,
     val localServerEnabled: Boolean = true,
     val localServerPort: Int = 8765,
@@ -221,10 +224,16 @@ data class TeaShopUiState(
     val sessionOrdersServed: Int = 0,
     val broadcastMode: Boolean = false,
     val autoCrowdEnabled: Boolean = false,
+    val isLiveSessionActive: Boolean = false,
+    val liveElapsedSec: Long = 0L,
+    val cameraEnabled: Boolean = false,
+    val useFrontCamera: Boolean = true,
+    val recentJoinWelcome: String? = null,
     val connectionState: BridgeConnectionState = BridgeConnectionState.Disconnected,
     val localIpAddress: String = "127.0.0.1",
     val bridgeLogs: List<String> = emptyList(),
     val vipAnnouncement: String? = null,
+    val currentMp3Uri: String? = null,
     val currentMp3Title: String? = null,
     val ttsBurmeseReady: Boolean = false
 )

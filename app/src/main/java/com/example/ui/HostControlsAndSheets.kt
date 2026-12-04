@@ -323,6 +323,7 @@ fun ShopSettingsSheet(
         seatDurationSec: Int,
         sfxEnabled: Boolean,
         bgmEnabled: Boolean,
+        bgmOnlyWhenLive: Boolean,
         ttsEnabled: Boolean,
         localServerEnabled: Boolean
     ) -> Unit,
@@ -336,6 +337,7 @@ fun ShopSettingsSheet(
     var seatDurationText by remember(settings.seatDurationSec) { mutableStateOf(settings.seatDurationSec.toString()) }
     var sfxEnabled by remember(settings.sfxEnabled) { mutableStateOf(settings.sfxEnabled) }
     var bgmEnabled by remember(settings.bgmEnabled) { mutableStateOf(settings.bgmEnabled) }
+    var bgmOnlyWhenLive by remember(settings.bgmOnlyWhenLive) { mutableStateOf(settings.bgmOnlyWhenLive) }
     var ttsEnabled by remember(settings.ttsEnabled) { mutableStateOf(settings.ttsEnabled) }
     var localServerEnabled by remember(settings.localServerEnabled) { mutableStateOf(settings.localServerEnabled) }
 
@@ -418,10 +420,22 @@ fun ShopSettingsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("နောက်ခံတေးဂီတ (Tea Shop Music)", color = WarmCream, fontSize = 14.sp)
-                    Text("လက်ဖက်ရည်ဆိုင် နောက်ခံသံစဉ် ဖွင့်မည်", color = MutedSepia, fontSize = 11.sp)
+                    Text("နောက်ခံတေးဂီတ (MP3 / BGM)", color = WarmCream, fontSize = 14.sp)
+                    Text("လက်ဖက်ရည်ဆိုင် နောက်ခံသီချင်း ဖွင့်မည်", color = MutedSepia, fontSize = 11.sp)
                 }
                 Switch(checked = bgmEnabled, onCheckedChange = { bgmEnabled = it })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("TT Live စမှ နောက်ခံသီချင်း စမည်", color = WarmCream, fontSize = 14.sp)
+                    Text("TikTok Live ချိတ်ပြီးမှ သီချင်းအလိုအလျောက် စဖွင့်မည်", color = MutedSepia, fontSize = 11.sp)
+                }
+                Switch(checked = bgmOnlyWhenLive, onCheckedChange = { bgmOnlyWhenLive = it })
             }
 
             Row(
@@ -503,6 +517,7 @@ fun ShopSettingsSheet(
                             seatDurationText.toIntOrNull() ?: 90,
                             sfxEnabled,
                             bgmEnabled,
+                            bgmOnlyWhenLive,
                             ttsEnabled,
                             localServerEnabled
                         )
@@ -802,10 +817,15 @@ fun AiCoHostSheet(
 @Composable
 fun BackgroundMusicSheet(
     settings: ShopSettings,
+    isLiveSessionActive: Boolean,
+    currentMp3Uri: String?,
     currentMp3Title: String?,
     ttsBurmeseReady: Boolean,
     onAddMp3Tracks: (List<Uri>) -> Unit,
+    onToggleTrackEnabled: (Int, Boolean) -> Unit,
     onPlayMp3Track: (Int) -> Unit,
+    onStopPreview: () -> Unit,
+    onSetBgmOnlyWhenLive: (Boolean) -> Unit,
     onRemoveMp3Track: (Int) -> Unit,
     onTestBurmeseVoice: () -> Unit,
     onDismiss: () -> Unit
@@ -831,29 +851,60 @@ fun BackgroundMusicSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "🎵 နောက်ခံသီချင်း MP3 (၅ ပုဒ်အထိ) & မြန်မာအသံ",
+                text = "🎵 နောက်ခံသီချင်း MP3 (၅ ပုဒ်) & မြန်မာအသံ",
                 color = GoldenVip,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
 
-            Text(
-                text = "ဖုန်းထဲက MP3 သီချင်း ၅ ပုဒ်အထိ ရွေးထည့်ထားနိုင်ပါသည် (အလှည့်ကျ အဆက်မပြတ် ဖွင့်ပေးပါမည်):",
-                color = MutedSepia,
-                fontSize = 12.sp
-            )
+            // TT Live BGM Gate Switch
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(EspressoDark)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "TT Live စမှ နောက်ခံသီချင်း စဖွင့်မည်",
+                        color = WarmCream,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isLiveSessionActive) {
+                            "🟢 Live စနေပါပြီ — ဖွင့်ထားသော သီချင်းများ ဖွင့်နေပါသည်"
+                        } else if (settings.bgmOnlyWhenLive) {
+                            "⏸ TT Live မစသေးပါ (Live စမှ အလိုအလျောက် ဖွင့်ပါမည်)"
+                        } else {
+                            "🎶 Live မစသေးဘဲ အမြဲဖွင့်ထားပါသည်"
+                        },
+                        color = if (isLiveSessionActive) Color(0xFF81C784) else MutedSepia,
+                        fontSize = 11.sp
+                    )
+                }
+                Switch(
+                    checked = settings.bgmOnlyWhenLive,
+                    onCheckedChange = onSetBgmOnlyWhenLive
+                )
+            }
 
             if (!currentMp3Title.isNullOrEmpty() && settings.bgmEnabled) {
-                Box(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF1B3B2B))
                         .border(1.dp, Color(0xFF69F0AE).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                        .padding(10.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "🎶 ယခုဖွင့်နေသည်: $currentMp3Title",
@@ -861,8 +912,12 @@ fun BackgroundMusicSheet(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    TextButton(onClick = onStopPreview) {
+                        Text("ရပ်မည်", color = GoldenVip, fontSize = 11.sp)
+                    }
                 }
             }
 
@@ -893,7 +948,7 @@ fun BackgroundMusicSheet(
                         .padding(12.dp)
                 ) {
                     Text(
-                        text = "လက်ရှိတွင် ဆိုင်တွင်းတေးသံစဉ် ဖွင့်ထားပါသည်။ အပေါ်ကခလုတ်ကို နှိပ်ပြီး ကိုယ်ပိုင် MP3 ၅ ပုဒ်အထိ ထည့်နိုင်ပါသည်။",
+                        text = "သီချင်း မထည့်ရသေးပါ (သီချင်း ၅ ပုဒ်အထိ ထည့်ပြီး တစ်ပုဒ်ချင်းစီ ဖွင့်/ပိတ် ရွေးထားနိုင်ပါသည်)။",
                         color = MutedSepia,
                         fontSize = 12.sp
                     )
@@ -901,7 +956,7 @@ fun BackgroundMusicSheet(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     settings.mp3Playlist.forEachIndexed { idx, track ->
-                        val isPlaying = track.title == currentMp3Title
+                        val isPlaying = track.uri == currentMp3Uri
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -909,35 +964,64 @@ fun BackgroundMusicSheet(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(EspressoDark)
                                 .border(
-                                    width = if (isPlaying) 1.2.dp else 0.8.dp,
-                                    color = if (isPlaying) GoldenVip else Color.White.copy(alpha = 0.14f),
+                                    width = if (isPlaying) 1.3.dp else 0.8.dp,
+                                    color = when {
+                                        isPlaying -> Color(0xFF69F0AE)
+                                        track.enabled -> GoldenVip.copy(alpha = 0.45f)
+                                        else -> Color.White.copy(alpha = 0.12f)
+                                    },
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { onPlayMp3Track(idx) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = "Play ${track.title}",
-                                tint = if (isPlaying) GoldenVip else WarmCream,
-                                modifier = Modifier.size(20.dp)
+                            IconButton(
+                                onClick = { onPlayMp3Track(idx) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = "Preview ${track.title}",
+                                    tint = if (isPlaying) Color(0xFF69F0AE) else GoldenVip,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${idx + 1}. ${track.title}",
+                                    color = if (track.enabled) WarmCream else MutedSepia,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = when {
+                                        isPlaying -> "🎶 ဖွင့်နေသည် (Playing)"
+                                        track.enabled -> "🟢 ဖွင့်ထားသည် (ON)"
+                                        else -> "⚪ ပိတ်ထားသည် (OFF)"
+                                    },
+                                    color = when {
+                                        isPlaying -> Color(0xFF69F0AE)
+                                        track.enabled -> GoldenVip
+                                        else -> MutedSepia
+                                    },
+                                    fontSize = 10.5.sp
+                                )
+                            }
+
+                            Switch(
+                                checked = track.enabled,
+                                onCheckedChange = { checked -> onToggleTrackEnabled(idx, checked) }
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "${idx + 1}. ${track.title}",
-                                color = if (isPlaying) GoldenVip else WarmCream,
-                                fontSize = 13.sp,
-                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+
                             IconButton(onClick = { onRemoveMp3Track(idx) }) {
                                 Icon(
                                     imageVector = Icons.Filled.Delete,
                                     contentDescription = "Remove track",
                                     tint = Color(0xFFFF8A80),
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -948,7 +1032,7 @@ fun BackgroundMusicSheet(
             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
             Text(
-                text = "🗣️ မြန်မာအသံ (Burmese Voice Announcer)",
+                text = "🗣️ မြန်မာအသံ (Burmese Voice & Waiter Sound)",
                 color = MilkTeaAmber,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
@@ -956,12 +1040,12 @@ fun BackgroundMusicSheet(
 
             Text(
                 text = if (ttsBurmeseReady) {
-                    "🟢 ဖုန်းထဲမှာ မြန်မာ TTS အသံ ရှိပါသည် (Order ဝင်တိုင်း မြန်မာလို ဖတ်ပေးပါမည်)"
+                    "🟢 ဖုန်းထဲက မြန်မာအသံ (my-MM) အဆင်သင့်ဖြစ်ပါပြီ (ဝင်လာသူ ကြိုဆိုချိန်နှင့် စားပွဲထိုး ပို့ချိန်တိုင်း မြန်မာလို ပြောပါမည်)"
                 } else {
-                    "🟡 ဖုန်းထဲမှာ မြန်မာ TTS အသံဖိုင် (my-MM) မရှိသေးပါ — Google Speech Services ထဲမှ Myanmar Voice ထည့်သွင်းပါ"
+                    "🟡 ဖုန်းထဲ offline my-MM မရှိသော်လည်း Gemini မြန်မာ AI အသံဖြင့် အလိုအလျောက် ဖတ်ပေးပါမည် (သို့) Google Myanmar TTS ထည့်နိုင်ပါသည်"
                 },
                 color = if (ttsBurmeseReady) Color(0xFFA5D6A7) else GoldenVip,
-                fontSize = 12.sp
+                fontSize = 11.5.sp
             )
 
             Row(
@@ -991,7 +1075,7 @@ fun BackgroundMusicSheet(
                         colors = ButtonDefaults.buttonColors(containerColor = MilkTeaAmber, contentColor = EspressoDark),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("မြန်မာအသံ ထည့်မည်", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("မြန်မာ TTS ထည့်မည်", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

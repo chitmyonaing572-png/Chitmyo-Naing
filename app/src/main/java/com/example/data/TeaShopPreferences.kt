@@ -22,7 +22,8 @@ private val Context.teaShopDataStore: DataStore<Preferences> by preferencesDataS
 @JsonClass(generateAdapter = true)
 data class Mp3TrackDto(
     val uri: String,
-    val title: String
+    val title: String,
+    val enabled: Boolean = true
 )
 
 class TeaShopPreferences(private val context: Context) {
@@ -41,6 +42,7 @@ class TeaShopPreferences(private val context: Context) {
         val SEAT_DURATION_SEC = intPreferencesKey("seat_duration_sec")
         val SFX_ENABLED = booleanPreferencesKey("sfx_enabled")
         val BGM_ENABLED = booleanPreferencesKey("bgm_enabled")
+        val BGM_ONLY_WHEN_LIVE = booleanPreferencesKey("bgm_only_when_live")
         val TTS_ENABLED = booleanPreferencesKey("tts_enabled")
         val LOCAL_SERVER_ENABLED = booleanPreferencesKey("local_server_enabled")
         val ALL_TIME_ORDERS = intPreferencesKey("all_time_orders")
@@ -53,14 +55,14 @@ class TeaShopPreferences(private val context: Context) {
             playlistAdapter.fromJson(raw)
                 .orEmpty()
                 .take(5)
-                .map { Mp3Track(uri = it.uri, title = it.title) }
+                .map { Mp3Track(uri = it.uri, title = it.title, enabled = it.enabled) }
         } catch (_: Exception) {
             emptyList()
         }
     }
 
     private fun encodePlaylist(list: List<Mp3Track>): String {
-        val dtos = list.take(5).map { Mp3TrackDto(uri = it.uri, title = it.title) }
+        val dtos = list.take(5).map { Mp3TrackDto(uri = it.uri, title = it.title, enabled = it.enabled) }
         return playlistAdapter.toJson(dtos)
     }
 
@@ -75,6 +77,7 @@ class TeaShopPreferences(private val context: Context) {
             seatDurationSec = prefs[Keys.SEAT_DURATION_SEC] ?: 90,
             sfxEnabled = prefs[Keys.SFX_ENABLED] ?: true,
             bgmEnabled = prefs[Keys.BGM_ENABLED] ?: true,
+            bgmOnlyWhenLive = prefs[Keys.BGM_ONLY_WHEN_LIVE] ?: true,
             ttsEnabled = prefs[Keys.TTS_ENABLED] ?: true,
             localServerEnabled = prefs[Keys.LOCAL_SERVER_ENABLED] ?: true,
             allTimeOrdersServed = prefs[Keys.ALL_TIME_ORDERS] ?: 0,
@@ -97,6 +100,7 @@ class TeaShopPreferences(private val context: Context) {
             prefs[Keys.SEAT_DURATION_SEC] = updated.seatDurationSec
             prefs[Keys.SFX_ENABLED] = updated.sfxEnabled
             prefs[Keys.BGM_ENABLED] = updated.bgmEnabled
+            prefs[Keys.BGM_ONLY_WHEN_LIVE] = updated.bgmOnlyWhenLive
             prefs[Keys.TTS_ENABLED] = updated.ttsEnabled
             prefs[Keys.LOCAL_SERVER_ENABLED] = updated.localServerEnabled
             prefs[Keys.ALL_TIME_ORDERS] = updated.allTimeOrdersServed
